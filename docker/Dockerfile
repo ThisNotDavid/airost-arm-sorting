@@ -30,8 +30,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       git nano sudo mesa-utils \
     && rm -rf /var/lib/apt/lists/*
 
-# Non-root user matching host UID/GID so files in the mounted workspace stay yours
-RUN groupadd --gid ${USER_GID} ${USERNAME} \
+# The NVIDIA runtime adds the host's GPU device group (GID 989 on the dev laptop)
+# to the container. Give it a name so bash doesn't warn "cannot find name for group ID".
+ARG HOST_GPU_GID=989
+RUN (getent group ${HOST_GPU_GID} || groupadd --gid ${HOST_GPU_GID} hostgpu) \
+ && groupadd --gid ${USER_GID} ${USERNAME} \
  && useradd -m -s /bin/bash --uid ${USER_UID} --gid ${USER_GID} ${USERNAME} \
  && echo "${USERNAME} ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/${USERNAME}
 
