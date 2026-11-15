@@ -8,12 +8,12 @@ AIROST 26/27 internship, IoT/ROS track.
 
 ```
 .
-├── cad/                 # Where the arm's Fusion 360 file goes (third-party, not in git, see cad/README.md)
-├── docker/              # Dockerfile + run script for the ROS 2 Humble environment
-├── docs/                # Weekly progress, project brief and documentation
-├── src/                 # ROS 2 packages (colcon workspace source folder)
-│   └── fabri_arm_description/ # URDF of the arm and an RViz display launch
-└── tests/               # Host-side tests for docker/run.sh
+├── cad/                        # Where the arm's Fusion 360 file goes (third-party, not in git, see cad/README.md)
+├── docker/                     # Dockerfile + run script for the ROS 2 Humble environment
+├── docs/                       # Weekly progress, project brief and documentation
+├── src/                        # ROS 2 packages (colcon workspace source folder)
+│   └── fabri_arm_description/  # The arm: URDF from the CAD, RViz display, Gazebo simulation and checks
+└── tests/                      # Host-side tests for docker/run.sh
 ```
 
 The repo root is also the colcon workspace. It is mounted into the container at `~/ws`, so `colcon build` output (`build/`, `install/`, `log/`) lands here and is ignored by git.
@@ -85,17 +85,21 @@ After changing `docker/run.sh`, run `tests/run_sh_test.sh` on the host. It check
 The arm is the open-source design "Brazo robótico Arduino DIY con control de smartphone 2023" from Cults3D. I built and programmed a physical version of it, with STM32 firmware and inverse-kinematics joystick control, for the UTM Robotic Arm Workshop 2025: [my-first-robotic-arm](https://github.com/ThisNotDavid/my-first-robotic-arm).
 
 - **Joints:** 5 rotary joints (base yaw, shoulder, elbow, wrist roll, wrist pitch) plus a gripper. The upper arm and forearm are 12 cm each. The mentor approved 5 axes instead of the brief's 6.
-- **URDF:** exported from the Fusion 360 file. The mentor approved this instead of SolidWorks + sw2urdf.
-- **Licence:** the design is Cults "Private use", so the CAD is not in this repo. [cad/README.md](cad/README.md) says where to get it.
+- **URDF:** made from the Fusion 360 file, which the mentor approved instead of SolidWorks + sw2urdf. A script on Windows exports the CAD to `robotic_arm_description.zip`. [`cad_to_home.py`](src/fabri_arm_description/scripts/cad_to_home.py) then turns that into `fabri_arm_description`:
+  - It moves every frame so that all joints at zero is the firmware's home pose (arm straight up). Each joint angle is then the servo angle minus a fixed offset.
+  - It fixes the wrist joint names, which the export had swapped. The roll turns about the forearm and comes before the pitch.
+  - It rebuilds the gripper's 4-bar linkage from the pin holes in the mesh, so the jaws stay nearly parallel.
+- **Checked against the hardware:** a test runs the firmware's own inverse kinematics through the URDF. The link angles match exactly and the gripper points straight down. The CAD also shows two things the firmware model leaves out: the shoulder shaft sits 13.9 mm in front of the waist axis, and the forearm is 122.3 mm, not 120. Firmware targets land about 16 mm off on the real arm.
+- **Licence:** the design is Cults "Private use", so neither the CAD nor any mesh made from it is in this repo. [cad/README.md](cad/README.md) says where to get the CAD. Without the meshes, the arm is drawn and simulated with boxes and a cylinder.
 
 ### Plan
 
 Following the brief's recommended steps:
 
-1. Launch a pre-built arm (Panda) in Gazebo and RViz.
-2. Teleoperate the joints with RViz sliders or rqt to understand the degrees of freedom.
-3. Command the arm to XYZ coordinates through MoveIt.
-4. Combine the moves into colour-sorted pick and place, then swap in this project's arm.
+1. **Done:** launch a pre-built arm (Panda) in Gazebo and RViz.
+2. **Done:** teleoperate the joints. This project's arm runs in RViz with a slider per joint, and in Gazebo with servo-like controllers.
+3. **Next:** command the arm to XYZ coordinates through MoveIt. With 5 joints the arm can't reach arbitrary 6-D poses, so goals will be position-only or top-down grasps.
+4. Combine the moves into colour-sorted pick and place: a camera, colour detection, and 3 cubes and 3 bins in the Gazebo world.
 
 ## Usage
 
@@ -108,7 +112,7 @@ cd ~/ws && colcon build --packages-select fabri_arm_description
 ros2 launch fabri_arm_description display.launch.py
 ```
 
-RViz opens with a slider window for each joint. All sliders at zero is the firmware's home pose, with the arm straight up. The arm's STL meshes aren't in this repo because of the CAD licence. Without them the arm is drawn with boxes and a cylinder. [src/fabri_arm_description/meshes/README.md](src/fabri_arm_description/meshes/README.md) explains how to add them.
+RViz opens with a slider window for each joint. All sliders at zero is the firmware's home pose, with the arm straight up. The gripper slider opens the jaws from 0 (closed) to 0.72 rad (about 41 mm apart). The arm's STL meshes aren't in this repo because of the CAD licence. Without them the arm is drawn with boxes and a cylinder. [src/fabri_arm_description/meshes/README.md](src/fabri_arm_description/meshes/README.md) explains how to generate them from the CAD export.
 
 `colcon test --packages-select fabri_arm_description` checks the URDF against the firmware's inverse kinematics.
 
@@ -121,12 +125,12 @@ ros2 launch fabri_arm_description sim.launch.py              # gui:=false runs w
 ros2 run fabri_arm_description sim_check.py                  # in a second shell
 ```
 
-Gazebo Classic opens with the arm at its home pose. Every joint is driven like a hobby servo: a PID turns the position target into torque, capped at the servo's stall torque (MG996R 1.0 N m, SG90 0.18 N m). `sim_check.py` runs the arm through 20 checks and prints PASS or FAIL for each:
+Gazebo Classic opens with the arm at its home pose. Every joint is driven like a hobby servo: a PID turns the position target into torque, capped at the servo's stall torque (MG996R 1.0 N m, SG90 0.18 N m). The gripper's 4-bar linkage is simulated as a closed loop, so the jaws stay nearly parallel. `sim_check.py` runs the arm through 20 checks in about 3 minutes and prints PASS or FAIL for each:
 - It holds still at home, and sweeps each joint to 80 % of its limits.
 - It holds the worst gravity loads (arm level forward uses 58 % of the shoulder servo).
 - It reaches the firmware's IK targets with the gripper pointing down.
-- It opens and closes the gripper.
-- It picks a 25 mm cube off the ground and holds it 6 cm up.
+- It opens and closes the gripper with the jaws upright.
+- It picks a 25 mm cube off the ground and holds it 6 cm up, flat (under 1° of tilt).
 
 The sorting pipeline is still to come.
 

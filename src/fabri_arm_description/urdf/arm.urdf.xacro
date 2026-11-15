@@ -21,7 +21,10 @@
     elbow        2       45°      -45° .. 135°   servo = 225° - theta2, straight arm theta2 = 180°
     wrist_roll   3       90°      -90° .. 90°    held at 90° in the firmware, direction not checked
     wrist_pitch  4       90°      -90° .. 90°    servo 90° assumed = gripper in line with forearm
-    gripper      5       0°       finger angle   0 = closed, 0.72 rad ≈ 52 mm open, servo ratio TBD
+    gripper      5       0°       crank angle    0 = closed, 0.72 rad ≈ 41 mm between jaws, servo ratio TBD
+
+  Each finger is a 4-bar linkage (crank on the gear, rocker, jaw), so the jaws stay within 4° of
+  upright. Gazebo closes the loop. RViz moves the rocker and jaw through fitted mimic joints.
 
   The wrist roll turns about the forearm and the wrist pitch comes after it. With the offsets
   above the firmware IK always gives a gripper elevation of -90°, so the gripper points straight
