@@ -15,6 +15,9 @@ if [[ "$1" == "rebuild" ]] || ! docker image inspect "$IMAGE" >/dev/null 2>&1; t
     --build-arg USER_UID="$(id -u)" \
     --build-arg USER_GID="$(id -g)" \
     -t "$IMAGE" "$SCRIPT_DIR"
+  # A running container still uses the old image, so remove it.
+  # rm -f, not stop: stop returns before --rm frees the name for docker run below.
+  docker rm -f "$NAME" >/dev/null 2>&1 || true
 fi
 
 # If the container is already running, open another shell in it
@@ -22,14 +25,18 @@ if docker ps --format '{{.Names}}' | grep -qx "$NAME"; then
   exec docker exec -it "$NAME" bash
 fi
 
-# Allow the container to draw windows (works under XWayland too)
-xhost +local:docker >/dev/null
+# Let only your own user draw windows. The container runs with your UID, so it is
+# allowed too. +local: would let every local process in. Works under XWayland too.
+xhost +SI:localuser:"$(id -un)" >/dev/null
 
+# ROS_LOCALHOST_ONLY keeps ROS 2 discovery off the lab Wi-Fi, so other people's
+# nodes on domain 0 can't see or drive yours. Remove it for a networked robot.
 docker run -it --rm \
   --name "$NAME" \
   --net=host --ipc=host \
   --gpus all \
   -e DISPLAY="$DISPLAY" \
+  -e ROS_LOCALHOST_ONLY=1 \
   -e QT_X11_NO_MITSHM=1 \
   -e NVIDIA_DRIVER_CAPABILITIES=all \
   -e __NV_PRIME_RENDER_OFFLOAD=1 \

@@ -11,7 +11,8 @@ AIROST 26/27 internship, IoT/ROS track.
 ├── cad/                 # Where the arm's Fusion 360 file goes (third-party, not in git, see cad/README.md)
 ├── docker/              # Dockerfile + run script for the ROS 2 Humble environment
 ├── docs/                # Weekly progress, project brief and documentation
-└── src/                 # ROS 2 packages (colcon workspace source folder)
+├── src/                 # ROS 2 packages (colcon workspace source folder)
+└── tests/               # Host-side tests for docker/run.sh
 ```
 
 The repo root is also the colcon workspace. It is mounted into the container at `~/ws`, so `colcon build` output (`build/`, `install/`, `log/`) lands here and is ignored by git.
