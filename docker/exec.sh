@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Run one command inside the running "airost" container, with ROS 2 Humble
-# and this workspace's install/ sourced. Start the container first with
+# Run one command inside the running "airost" container, with ROS 2 Humble,
+# Gazebo and this workspace's install/ sourced. Start the container first with
 # ./docker/run.sh in another terminal.
 #
 # Usage:  docker/exec.sh colcon build --symlink-install
@@ -17,6 +17,7 @@ fi
 # Arguments are passed through "$@" so quoting is preserved.
 docker exec -w /home/david/ws "$NAME" bash -c '
   source /opt/ros/humble/setup.bash
+  source /usr/share/gazebo/setup.sh
   [ -f install/setup.bash ] && source install/setup.bash
   exec "$@"
 ' bash "$@"

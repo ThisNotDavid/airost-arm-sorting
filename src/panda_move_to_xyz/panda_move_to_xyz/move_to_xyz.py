@@ -24,6 +24,7 @@ from geometry_msgs.msg import Pose, Quaternion
 from moveit_msgs.action import MoveGroup
 from moveit_msgs.msg import (BoundingVolume, Constraints, MoveItErrorCodes,
                              OrientationConstraint, PositionConstraint)
+from rcl_interfaces.msg import ParameterDescriptor
 from rclpy.action import ActionClient
 from rclpy.node import Node
 from shape_msgs.msg import SolidPrimitive
@@ -48,9 +49,9 @@ class MoveToXYZ(Node):
 
         # Target position in metres, in the planning frame. Change these at
         # launch time with --ros-args -p x:=... rather than editing code.
-        self.declare_parameter('x', 0.4)
-        self.declare_parameter('y', 0.0)
-        self.declare_parameter('z', 0.4)
+        self.declare_number('x', 0.4)
+        self.declare_number('y', 0.0)
+        self.declare_number('z', 0.4)
         # Names from the Panda's MoveIt config (panda.srdf).
         self.declare_parameter('planning_group', 'panda_arm')
         self.declare_parameter('end_effector_link', 'panda_link8')
@@ -59,13 +60,23 @@ class MoveToXYZ(Node):
         # which makes more targets reachable.
         self.declare_parameter('constrain_orientation', True)
         # Radius of the sphere the end effector must reach (metres).
-        self.declare_parameter('position_tolerance', 0.005)
+        self.declare_number('position_tolerance', 0.005)
         # Fractions of the joint limits; low values are gentle in simulation.
-        self.declare_parameter('velocity_scaling', 0.2)
-        self.declare_parameter('acceleration_scaling', 0.2)
-        self.declare_parameter('planning_time', 5.0)
+        self.declare_number('velocity_scaling', 0.2)
+        self.declare_number('acceleration_scaling', 0.2)
+        self.declare_number('planning_time', 5.0)
 
         self._client = ActionClient(self, MoveGroup, 'move_action')
+
+    def declare_number(self, name, default):
+        """Declare a float parameter that also accepts whole numbers.
+
+        Humble fixes a parameter's type from its default, so -p y:=0 would be
+        rejected as an integer. Dynamic typing lets it through, and
+        build_goal() turns every number into a float.
+        """
+        self.declare_parameter(
+            name, default, ParameterDescriptor(dynamic_typing=True))
 
     def p(self, name):
         """Shorthand for reading a parameter's value."""
@@ -78,8 +89,9 @@ class MoveToXYZ(Node):
 
         # Position constraint: the link origin must end up inside a small
         # sphere around the target. MoveIt needs a region, not an exact point.
-        sphere = SolidPrimitive(type=SolidPrimitive.SPHERE,
-                                dimensions=[self.p('position_tolerance')])
+        sphere = SolidPrimitive(
+            type=SolidPrimitive.SPHERE,
+            dimensions=[float(self.p('position_tolerance'))])
         centre = Pose()
         centre.position.x = float(self.p('x'))
         centre.position.y = float(self.p('y'))
