@@ -14,3 +14,7 @@ __pycache__/
 
 # SolidWorks lock/temp files
 ~$*
+
+# Third-party arm CAD, Cults3D "Private use" licence: keep local, never publish
+cad/*.f3d
+cad/*.f3z
