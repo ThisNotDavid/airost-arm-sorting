@@ -12,6 +12,7 @@ AIROST 26/27 internship, IoT/ROS track.
 ├── docker/              # Dockerfile + run script for the ROS 2 Humble environment
 ├── docs/                # Weekly progress, project brief and documentation
 ├── src/                 # ROS 2 packages (colcon workspace source folder)
+│   └── fabri_arm_description/ # URDF of the arm and an RViz display launch
 └── tests/               # Host-side tests for docker/run.sh
 ```
 
@@ -98,7 +99,36 @@ Following the brief's recommended steps:
 
 ## Usage
 
-_To be filled in once the sorting pipeline runs._
+### View the arm
+
+Inside the container:
+
+```bash
+cd ~/ws && colcon build --packages-select fabri_arm_description
+ros2 launch fabri_arm_description display.launch.py
+```
+
+RViz opens with a slider window for each joint. All sliders at zero is the firmware's home pose, with the arm straight up. The arm's STL meshes aren't in this repo because of the CAD licence. Without them the arm is drawn with boxes and a cylinder. [src/fabri_arm_description/meshes/README.md](src/fabri_arm_description/meshes/README.md) explains how to add them.
+
+`colcon test --packages-select fabri_arm_description` checks the URDF against the firmware's inverse kinematics.
+
+### Simulate the arm
+
+Inside the container:
+
+```bash
+ros2 launch fabri_arm_description sim.launch.py              # gui:=false runs without a window
+ros2 run fabri_arm_description sim_check.py                  # in a second shell
+```
+
+Gazebo Classic opens with the arm at its home pose. Every joint is driven like a hobby servo: a PID turns the position target into torque, capped at the servo's stall torque (MG996R 1.0 N m, SG90 0.18 N m). `sim_check.py` runs the arm through 20 checks and prints PASS or FAIL for each:
+- It holds still at home, and sweeps each joint to 80 % of its limits.
+- It holds the worst gravity loads (arm level forward uses 58 % of the shoulder servo).
+- It reaches the firmware's IK targets with the gripper pointing down.
+- It opens and closes the gripper.
+- It picks a 25 mm cube off the ground and holds it 6 cm up.
+
+The sorting pipeline is still to come.
 
 ## Weekly progress
 

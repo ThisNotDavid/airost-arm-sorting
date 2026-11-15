@@ -1,0 +1,199 @@
+<?xml version="1.0"?>
+<!--
+  Fabri Creator 4.0 arm (Cults3D "Brazo robótico Arduino DIY con control de smartphone 2023"):
+  5 rotary joints plus a gripper. The physical build and its firmware IK are in
+  https://github.com/ThisNotDavid/my-first-robotic-arm (codes/servo.c).
+
+  Geometry, masses and meshes come from the Fusion 360 file through robotic_arm_description.zip.
+  scripts/cad_to_home.py turns that into the generated block below. Don't edit the block by
+  hand. Re-run the script instead.
+
+  URDF zero is the firmware home pose: base facing +X, upper arm and forearm straight up, wrist
+  roll neutral, gripper in line with the forearm and pointing up, jaws closed. Every link frame
+  sits on the shaft of the servo that drives it and lines up with base_link in that pose.
+
+  Servo to URDF angle: q = servo - offset. Each axis is set so that a positive q turns the same
+  way as a rising servo angle.
+
+    joint        servo   offset   q range        from servo.c
+    waist        0       90°      -90° .. 90°    home 90°, b = atan2(y, x)
+    shoulder     1       90°      -90° .. 90°    servo = theta1 + phi = upper-arm elevation
+    elbow        2       45°      -45° .. 135°   servo = 225° - theta2, straight arm theta2 = 180°
+    wrist_roll   3       90°      -90° .. 90°    held at 90° in the firmware, direction not checked
+    wrist_pitch  4       90°      -90° .. 90°    servo 90° assumed = gripper in line with forearm
+    gripper      5       0°       finger angle   0 = closed, 0.72 rad ≈ 52 mm open, servo ratio TBD
+
+  The wrist roll turns about the forearm and the wrist pitch comes after it. With the offsets
+  above the firmware IK always gives a gripper elevation of -90°, so the gripper points straight
+  down for every target (test/test_firmware_fk.py).
+-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="fabri_arm">
+
+  <!-- The STLs are git-ignored (CAD licence). Without them, visuals and collisions use boxes. -->
+  <xacro:arg name="use_meshes" default="true"/>
+  <!-- Gazebo Classic: ros2_control, controller plugin, contacts (sim.launch.py sets it) -->
+  <xacro:arg name="sim" default="false"/>
+
+  <xacro:property name="deg" value="${pi / 180}"/>
+
+  <!-- Joint limits (rad) from the servo ranges and offsets above -->
+  <xacro:property name="waist_joint_lower" value="${-90 * deg}"/>
+  <xacro:property name="waist_joint_upper" value="${90 * deg}"/>
+  <xacro:property name="shoulder_joint_lower" value="${-90 * deg}"/>
+  <xacro:property name="shoulder_joint_upper" value="${90 * deg}"/>
+  <xacro:property name="elbow_joint_lower" value="${-45 * deg}"/>
+  <xacro:property name="elbow_joint_upper" value="${135 * deg}"/>
+  <xacro:property name="wrist_roll_joint_lower" value="${-90 * deg}"/>
+  <xacro:property name="wrist_roll_joint_upper" value="${90 * deg}"/>
+  <xacro:property name="wrist_pitch_joint_lower" value="${-90 * deg}"/>
+  <xacro:property name="wrist_pitch_joint_upper" value="${90 * deg}"/>
+  <xacro:property name="gripper_joint_lower" value="0"/>
+  <xacro:property name="gripper_joint_upper" value="0.72"/>
+
+  <xacro:property name="big_servo_effort" value="1.0"/>     <!-- N m, MG996R stall torque at 4.8 V -->
+  <xacro:property name="small_servo_effort" value="0.18"/>  <!-- N m, SG90 stall torque -->
+  <xacro:property name="velocity" value="5.0"/>             <!-- rad/s, a little under MG996R no-load speed -->
+  <xacro:property name="damping" value="0.05"/>
+
+  <material name="dark_grey"><color rgba="0.25 0.25 0.25 1"/></material>
+  <material name="blue"><color rgba="0.12 0.35 0.75 1"/></material>
+  <material name="white"><color rgba="0.92 0.92 0.92 1"/></material>
+  <material name="black"><color rgba="0.08 0.08 0.08 1"/></material>
+
+  <!--
+    One link. The STLs keep the CAD's frame orientation, so mesh_rpy turns them into the home
+    pose. <shape> wraps an <origin> and a <geometry> used when there are no meshes.
+  -->
+  <xacro:macro name="part" params="name material mesh_rpy mass com ixx ixy ixz iyy iyz izz **shape">
+    <link name="${name}">
+      <inertial>
+        <origin xyz="${com}"/>
+        <mass value="${mass}"/>
+        <inertia ixx="${ixx}" ixy="${ixy}" ixz="${ixz}" iyy="${iyy}" iyz="${iyz}" izz="${izz}"/>
+      </inertial>
+      <visual>
+        <xacro:if value="$(arg use_meshes)">
+          <origin rpy="${mesh_rpy}"/>
+          <geometry><mesh filename="package://fabri_arm_description/meshes/${name}.stl"/></geometry>
+        </xacro:if>
+        <xacro:unless value="$(arg use_meshes)">
+          <xacro:insert_block name="shape"/>
+        </xacro:unless>
+        <material name="${material}"/>
+      </visual>
+      <collision>
+        <xacro:if value="$(arg use_meshes)">
+          <origin rpy="${mesh_rpy}"/>
+          <geometry><mesh filename="package://fabri_arm_description/meshes/${name}_collision.stl"/></geometry>
+        </xacro:if>
+        <xacro:unless value="$(arg use_meshes)">
+          <xacro:insert_block name="shape"/>
+        </xacro:unless>
+      </collision>
+    </link>
+  </xacro:macro>
+
+  <xacro:macro name="servo_joint" params="name parent child xyz axis lower upper effort mimic:=''">
+    <joint name="${name}" type="revolute">
+      <parent link="${parent}"/>
+      <child link="${child}"/>
+      <origin xyz="${xyz}"/>
+      <axis xyz="${axis}"/>
+      <limit lower="${lower}" upper="${upper}" effort="${effort}" velocity="${velocity}"/>
+      <dynamics damping="${damping}"/>
+      <xacro:if value="${mimic != ''}">
+        <mimic joint="${mimic}"/>
+      </xacro:if>
+    </joint>
+  </xacro:macro>
+
+  <!-- Fixes the arm to the ground in Gazebo and keeps KDL from warning about a root link with mass -->
+  <link name="world"/>
+  <joint name="world_joint" type="fixed">
+    <parent link="world"/>
+    <child link="base_link"/>
+  </joint>
+
+  <!-- BEGIN generated by scripts/cad_to_home.py -->
+  <xacro:part name="base_link" material="dark_grey" mesh_rpy="0 0 0"
+              mass="0.309756" com="0.001633 0.000335 0.017986"
+              ixx="7.4497e-04" ixy="7.4100e-06" ixz="-1.1077e-05" iyy="7.6041e-04" iyz="2.6790e-06" izz="1.3298e-03">
+    <shape><origin xyz="0 0 0.0319"/><geometry><cylinder radius="0.0531" length="0.0639"/></geometry></shape>
+  </xacro:part>
+
+  <xacro:servo_joint name="waist_joint" parent="base_link" child="waist_link" xyz="0 0 0.05725" axis="0 0 1"
+                     lower="${waist_joint_lower}" upper="${waist_joint_upper}" effort="${big_servo_effort}"/>
+
+  <xacro:part name="waist_link" material="blue" mesh_rpy="0 0 -0.08395"
+              mass="0.19081" com="0.000864 0.014157 0.041357"
+              ixx="2.1925e-04" ixy="-2.6738e-06" ixz="-3.1442e-05" iyy="2.3458e-04" iyz="-3.8148e-05" izz="1.3640e-04">
+    <shape><origin xyz="0 0 0.0475"/><geometry><box size="0.098 0.098 0.0949"/></geometry></shape>
+  </xacro:part>
+
+  <xacro:servo_joint name="shoulder_joint" parent="waist_link" child="upper_arm_link" xyz="0.013919 0 0.070276" axis="0 -1 0"
+                     lower="${shoulder_joint_lower}" upper="${shoulder_joint_upper}" effort="${big_servo_effort}"/>
+
+  <xacro:part name="upper_arm_link" material="white" mesh_rpy="-0.066996 0.672042 -0.107357"
+              mass="0.105603" com="0.002203 -0.011815 0.060199"
+              ixx="3.0771e-04" ixy="-3.1434e-07" ixz="-2.5239e-07" iyy="3.1526e-04" iyz="-3.6249e-07" izz="2.0133e-05">
+    <shape><origin xyz="0.0016 -0.0125 0.06"/><geometry><box size="0.0452 0.03 0.162"/></geometry></shape>
+  </xacro:part>
+
+  <xacro:servo_joint name="elbow_joint" parent="upper_arm_link" child="forearm_link" xyz="0 -0.000009 0.119999" axis="0 1 0"
+                     lower="${elbow_joint_lower}" upper="${elbow_joint_upper}" effort="${big_servo_effort}"/>
+
+  <xacro:part name="forearm_link" material="blue" mesh_rpy="0.134275 -1.009638 -0.158224"
+              mass="0.134031" com="-0.00051 0.015533 0.029914"
+              ixx="1.4889e-04" ixy="-1.6229e-07" ixz="7.0979e-07" iyy="1.3920e-04" iyz="1.7592e-05" izz="3.2562e-05">
+    <shape><origin xyz="-0.0003 0.0183 0.0353"/><geometry><box size="0.0427 0.0537 0.1126"/></geometry></shape>
+  </xacro:part>
+
+  <xacro:servo_joint name="wrist_roll_joint" parent="forearm_link" child="wrist_link" xyz="-0.000053 0.0105 0.08975" axis="0.001607 0.000031 0.999999"
+                     lower="${wrist_roll_joint_lower}" upper="${wrist_roll_joint_upper}" effort="${small_servo_effort}"/>
+
+  <xacro:part name="wrist_link" material="white" mesh_rpy="0.13402 -1.009668 -0.244673"
+              mass="0.036821" com="0.000178 -0.003566 0.022821"
+              ixx="8.8925e-06" ixy="-4.6655e-08" ixz="-3.4185e-08" iyy="1.0252e-05" iyz="3.6289e-07" izz="6.0003e-06">
+    <shape><origin xyz="0 0 0.0255"/><geometry><box size="0.0381 0.038 0.052"/></geometry></shape>
+  </xacro:part>
+
+  <xacro:servo_joint name="wrist_pitch_joint" parent="wrist_link" child="gripper_base_link" xyz="0.000053 -0.014201 0.0325" axis="0 -1 0.000023"
+                     lower="${wrist_pitch_joint_lower}" upper="${wrist_pitch_joint_upper}" effort="${small_servo_effort}"/>
+
+  <xacro:part name="gripper_base_link" material="blue" mesh_rpy="2.831951 -1.06227 -2.873647"
+              mass="0.040189" com="0.001819 0.005296 0.028608"
+              ixx="2.0426e-05" ixy="-8.7002e-07" ixz="-7.7932e-07" iyy="2.0081e-05" iyz="-4.1097e-06" izz="7.6915e-06">
+    <shape><origin xyz="0.0034 0.0096 0.0226"/><geometry><box size="0.0448 0.0449 0.0832"/></geometry></shape>
+  </xacro:part>
+
+  <xacro:servo_joint name="gripper_joint" parent="gripper_base_link" child="finger_left_link" xyz="-0.003045 -0.002843 0.038307" axis="1 0.000038 0"
+                     lower="${gripper_joint_lower}" upper="${gripper_joint_upper}" effort="${small_servo_effort}"/>
+
+  <xacro:servo_joint name="finger_right_joint" parent="gripper_base_link" child="finger_right_link" xyz="-0.003045 0.017249 0.038195" axis="-1 -0.000038 0"
+                     lower="${gripper_joint_lower}" upper="${gripper_joint_upper}" effort="${small_servo_effort}" mimic="gripper_joint"/>
+
+  <xacro:part name="finger_left_link" material="black" mesh_rpy="3.080055 -1.081387 -3.091767"
+              mass="0.02238" com="0.001003 -0.001133 0.038908"
+              ixx="1.5670e-05" ixy="-2.4405e-08" ixz="-6.3287e-07" iyy="1.5365e-05" iyz="-8.1459e-07" izz="1.5397e-06">
+    <shape><origin xyz="0.0017 -0.0017 0.0402"/><geometry><box size="0.0179 0.0271 0.1031"/></geometry></shape>
+  </xacro:part>
+
+  <xacro:part name="finger_right_link" material="black" mesh_rpy="2.609797 -1.01932 -2.681725"
+              mass="0.021404" com="0.001038 0.00214 0.040542"
+              ixx="1.4101e-05" ixy="1.7299e-08" ixz="-5.7425e-07" iyy="1.3790e-05" iyz="5.2812e-07" izz="1.4970e-06">
+    <shape><origin xyz="0.0017 0.0024 0.0401"/><geometry><box size="0.0179 0.0277 0.103"/></geometry></shape>
+  </xacro:part>
+
+  <link name="tcp"/>
+  <joint name="tcp_joint" type="fixed">
+    <parent link="gripper_base_link"/>
+    <child link="tcp"/>
+    <origin xyz="0.0003 0.0082 0.1201"/>
+  </joint>
+  <!-- END generated -->
+
+  <xacro:if value="$(arg sim)">
+    <xacro:include filename="arm.gazebo.xacro"/>
+  </xacro:if>
+
+</robot>
