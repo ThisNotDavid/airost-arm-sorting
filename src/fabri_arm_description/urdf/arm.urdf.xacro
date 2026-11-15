@@ -61,10 +61,11 @@
   <material name="black"><color rgba="0.08 0.08 0.08 1"/></material>
 
   <!--
-    One link. The STLs keep the CAD's frame orientation, so mesh_rpy turns them into the home
-    pose. <shape> wraps an <origin> and a <geometry> used when there are no meshes.
+    One link. Most STLs keep the CAD's frame orientation, so mesh_rpy turns them into the home
+    pose. <shape> wraps an <origin> and a <geometry> used when there are no meshes, and always for
+    collision when mesh_collision is false (the gripper's split parts, which have no hull).
   -->
-  <xacro:macro name="part" params="name material mesh_rpy mass com ixx ixy ixz iyy iyz izz **shape">
+  <xacro:macro name="part" params="name material mesh_rpy mass com ixx ixy ixz iyy iyz izz **shape mesh_collision:=true">
     <link name="${name}">
       <inertial>
         <origin xyz="${com}"/>
@@ -83,8 +84,13 @@
       </visual>
       <collision>
         <xacro:if value="$(arg use_meshes)">
-          <origin rpy="${mesh_rpy}"/>
-          <geometry><mesh filename="package://fabri_arm_description/meshes/${name}_collision.stl"/></geometry>
+          <xacro:if value="${mesh_collision}">
+            <origin rpy="${mesh_rpy}"/>
+            <geometry><mesh filename="package://fabri_arm_description/meshes/${name}_collision.stl"/></geometry>
+          </xacro:if>
+          <xacro:unless value="${mesh_collision}">
+            <xacro:insert_block name="shape"/>
+          </xacro:unless>
         </xacro:if>
         <xacro:unless value="$(arg use_meshes)">
           <xacro:insert_block name="shape"/>
@@ -104,6 +110,22 @@
       <xacro:if value="${mimic != ''}">
         <mimic joint="${mimic}"/>
       </xacro:if>
+    </joint>
+  </xacro:macro>
+
+  <!--
+    A gripper linkage joint with no servo. In Gazebo the closed 4-bar moves it. RViz and
+    robot_state_publisher can't do loops, so the mimic multiplier is a linear fit to the 4-bar.
+  -->
+  <xacro:macro name="passive_joint" params="name parent child xyz axis multiplier">
+    <joint name="${name}" type="revolute">
+      <parent link="${parent}"/>
+      <child link="${child}"/>
+      <origin xyz="${xyz}"/>
+      <axis xyz="${axis}"/>
+      <limit lower="${-pi}" upper="${pi}" effort="${small_servo_effort}" velocity="${velocity}"/>
+      <dynamics damping="0.001"/>
+      <mimic joint="gripper_joint" multiplier="${multiplier}"/>
     </joint>
   </xacro:macro>
 
@@ -172,17 +194,64 @@
   <xacro:servo_joint name="finger_right_joint" parent="gripper_base_link" child="finger_right_link" xyz="-0.003045 0.017249 0.038195" axis="-1 -0.000038 0"
                      lower="${gripper_joint_lower}" upper="${gripper_joint_upper}" effort="${small_servo_effort}" mimic="gripper_joint"/>
 
-  <xacro:part name="finger_left_link" material="black" mesh_rpy="3.080055 -1.081387 -3.091767"
-              mass="0.02238" com="0.001003 -0.001133 0.038908"
-              ixx="1.5670e-05" ixy="-2.4405e-08" ixz="-6.3287e-07" iyy="1.5365e-05" iyz="-8.1459e-07" izz="1.5397e-06">
-    <shape><origin xyz="0.0017 -0.0017 0.0402"/><geometry><box size="0.0179 0.0271 0.1031"/></geometry></shape>
+  <xacro:part name="finger_left_link" material="black" mesh_rpy="0 0 0" mesh_collision="false"
+              mass="0.00646458" com="-0.001041 -0.004431 0.012033"
+              ixx="1.5312e-06" ixy="0.0000e+00" ixz="0.0000e+00" iyy="1.3126e-06" iyz="0.0000e+00" izz="5.3618e-07">
+    <shape><origin xyz="0.0013 -0.002 0.0118"/><geometry><box size="0.0172 0.0265 0.0463"/></geometry></shape>
   </xacro:part>
 
-  <xacro:part name="finger_right_link" material="black" mesh_rpy="2.609797 -1.01932 -2.681725"
-              mass="0.021404" com="0.001038 0.00214 0.040542"
-              ixx="1.4101e-05" ixy="1.7299e-08" ixz="-5.7425e-07" iyy="1.3790e-05" iyz="5.2812e-07" izz="1.4970e-06">
-    <shape><origin xyz="0.0017 0.0024 0.0401"/><geometry><box size="0.0179 0.0277 0.103"/></geometry></shape>
+  <xacro:part name="finger_left_rocker_link" material="black" mesh_rpy="0 0 0" mesh_collision="false"
+              mass="0.0041126" com="0.002362 -0.001409 0.007771"
+              ixx="4.5005e-07" ixy="0.0000e+00" ixz="0.0000e+00" iyy="4.8342e-07" iyz="0.0000e+00" izz="1.6101e-07">
+    <shape><origin xyz="0.0022 -0.0014 0.0114"/><geometry><box size="0.0168 0.0136 0.0336"/></geometry></shape>
   </xacro:part>
+
+  <xacro:part name="finger_left_jaw_link" material="black" mesh_rpy="0 0 0" mesh_collision="false"
+              mass="0.0118028" com="0.001637 0.008855 0.026602"
+              ixx="4.2956e-06" ixy="0.0000e+00" ixz="0.0000e+00" iyy="3.8811e-06" iyz="0.0000e+00" izz="1.0249e-06">
+    <shape><origin xyz="0.0014 0.0121 0.0408"/><geometry><box size="0.0168 0.0188 0.0356"/></geometry></shape>
+  </xacro:part>
+
+  <xacro:passive_joint name="finger_left_rocker_joint" parent="gripper_base_link" child="finger_left_rocker_link" xyz="-0.003045 0.00321 0.058475" axis="1 0.000038 0" multiplier="1.2036"/>
+  <xacro:passive_joint name="finger_left_jaw_joint" parent="finger_left_link" child="finger_left_jaw_link" xyz="0 -0.009696 0.033168" axis="1 0.000038 0" multiplier="-0.8731"/>
+
+  <xacro:part name="finger_right_link" material="black" mesh_rpy="0 0 0" mesh_collision="false"
+              mass="0.00617233" com="-0.001472 0.004764 0.012162"
+              ixx="1.4856e-06" ixy="0.0000e+00" ixz="0.0000e+00" iyy="1.2413e-06" iyz="0.0000e+00" izz="5.4565e-07">
+    <shape><origin xyz="0.0013 0.0024 0.0116"/><geometry><box size="0.0171 0.0277 0.046"/></geometry></shape>
+  </xacro:part>
+
+  <xacro:part name="finger_right_rocker_link" material="black" mesh_rpy="0 0 0" mesh_collision="false"
+              mass="0.00393909" com="0.002341 0.001653 0.007623"
+              ixx="4.2939e-07" ixy="0.0000e+00" ixz="0.0000e+00" iyy="4.5760e-07" iyz="0.0000e+00" izz="1.5797e-07">
+    <shape><origin xyz="0.0022 0.0016 0.0112"/><geometry><box size="0.0168 0.0141 0.0333"/></geometry></shape>
+  </xacro:part>
+
+  <xacro:part name="finger_right_jaw_link" material="black" mesh_rpy="0 0 0" mesh_collision="false"
+              mass="0.0112926" com="0.001613 -0.008434 0.026745"
+              ixx="4.0874e-06" ixy="0.0000e+00" ixz="0.0000e+00" iyy="3.7404e-06" iyz="0.0000e+00" izz="9.3099e-07">
+    <shape><origin xyz="0.0014 -0.0113 0.0408"/><geometry><box size="0.0168 0.0183 0.0356"/></geometry></shape>
+  </xacro:part>
+
+  <xacro:passive_joint name="finger_right_rocker_joint" parent="gripper_base_link" child="finger_right_rocker_link" xyz="-0.003045 0.01146 0.058475" axis="-1 -0.000038 0" multiplier="1.1998"/>
+  <xacro:passive_joint name="finger_right_jaw_joint" parent="finger_right_link" child="finger_right_jaw_link" xyz="0 0.010711 0.03303" axis="-1 -0.000038 0" multiplier="-0.8981"/>
+
+  <xacro:if value="$(arg sim)">
+    <gazebo>
+      <joint name="finger_left_loop_joint" type="ball">
+        <parent>finger_left_rocker_link</parent>
+        <child>finger_left_jaw_link</child>
+        <pose>0 0.01075 0.0165 0 0 0</pose>
+      </joint>
+    </gazebo>
+    <gazebo>
+      <joint name="finger_right_loop_joint" type="ball">
+        <parent>finger_right_rocker_link</parent>
+        <child>finger_right_jaw_link</child>
+        <pose>0 -0.01025 0.0165 0 0 0</pose>
+      </joint>
+    </gazebo>
+  </xacro:if>
 
   <link name="tcp"/>
   <joint name="tcp_joint" type="fixed">

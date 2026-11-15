@@ -50,7 +50,7 @@ gripper_controller:
     max_effort: 0.18  # N m, SG90
     goal_tolerance: 0.02
     allow_stalling: true  # closing on an object ends as a stall, which counts as success
-    stall_velocity_threshold: 0.01
+    stall_velocity_threshold: 0.05  # rad/s. Contact jitter keeps a gripping finger above 0.01, free closing is about 3.5
     stall_timeout: 0.5
     gains:
       gripper_joint: {p: 2.0, i: 0.0, d: 0.02, i_clamp: 0.0}

@@ -62,6 +62,10 @@
   <xacro:gz_joint name="wrist_pitch_joint"/>
   <xacro:gz_joint name="gripper_joint"/>
   <xacro:gz_joint name="finger_right_joint"/>
+  <xacro:gz_joint name="finger_left_rocker_joint"/>
+  <xacro:gz_joint name="finger_left_jaw_joint"/>
+  <xacro:gz_joint name="finger_right_rocker_joint"/>
+  <xacro:gz_joint name="finger_right_jaw_joint"/>
 
   <xacro:macro name="gz_link" params="name colour mu">
     <gazebo reference="${name}">
@@ -77,17 +81,21 @@
   <xacro:gz_link name="wrist_link" colour="White" mu="0.2"/>
   <xacro:gz_link name="gripper_base_link" colour="Blue" mu="0.2"/>
 
-  <!-- Fingers: high friction and stiff contacts that don't push the object away, for stable grasps -->
+  <!-- Jaws: high friction and stiff contacts that don't push the object away, for stable grasps -->
   <xacro:macro name="gz_finger" params="name">
     <xacro:gz_link name="${name}" colour="Black" mu="1.0"/>
     <gazebo reference="${name}">
       <kp>1e6</kp>
-      <kd>1.0</kd>
+      <kd>100.0</kd>
       <minDepth>0.001</minDepth>
       <maxVel>0.0</maxVel>
     </gazebo>
   </xacro:macro>
-  <xacro:gz_finger name="finger_left_link"/>
-  <xacro:gz_finger name="finger_right_link"/>
+  <xacro:gz_link name="finger_left_link" colour="Black" mu="0.2"/>
+  <xacro:gz_link name="finger_right_link" colour="Black" mu="0.2"/>
+  <xacro:gz_link name="finger_left_rocker_link" colour="Black" mu="0.2"/>
+  <xacro:gz_link name="finger_right_rocker_link" colour="Black" mu="0.2"/>
+  <xacro:gz_finger name="finger_left_jaw_link"/>
+  <xacro:gz_finger name="finger_right_jaw_link"/>
 
 </robot>

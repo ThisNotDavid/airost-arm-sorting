@@ -49,7 +49,7 @@ CUBE_SDF = f"""<?xml version="1.0"?>
       <izz>{CUBE_MASS * CUBE**2 / 6}</izz></inertia></inertial>
   <collision name="collision"><geometry><box><size>{CUBE} {CUBE} {CUBE}</size></box></geometry>
     <surface><friction><ode><mu>1.0</mu><mu2>1.0</mu2></ode></friction>
-      <contact><ode><kp>1e6</kp><kd>1.0</kd><min_depth>0.001</min_depth><max_vel>0.0</max_vel></ode></contact>
+      <contact><ode><kp>1e6</kp><kd>100.0</kd><min_depth>0.001</min_depth><max_vel>0.0</max_vel></ode></contact>
     </surface></collision>
   <visual name="visual"><geometry><box><size>{CUBE} {CUBE} {CUBE}</size></box></geometry>
     <material><ambient>0.8 0.1 0.1 1</ambient><diffuse>0.8 0.1 0.1 1</diffuse></material></visual>
@@ -261,14 +261,18 @@ def run(node):
                    f'max joint error {error:.2f}°, gripper {tilt:.2f}° from straight down')
     node.move(3.0, **{j: 0.0 for j in ARM})
 
-    # 6. Gripper opens and closes, and the mimic finger follows
+    # 6. Gripper opens and closes, the mimic finger follows, and the 4-bar keeps the jaws upright
     for name, position in (('open', node.limits['gripper_joint'][1]), ('closed', 0.0)):
         result = node.gripper(position)
         g, f = node.pos('gripper_joint'), node.mimic_finger()
-        ok = f is not None and abs(g - position) <= 2 * DEG and abs(g - f) <= 2 * DEG
+        body = node.entity('fabri_arm::gripper_base_link')[2]
+        jaws = [math.degrees(math.acos(min(1.0, abs(node.entity(f'fabri_arm::finger_{side}_jaw_link')[2] @ body))))
+                for side in ('left', 'right')]
+        ok = f is not None and abs(g - position) <= 2 * DEG and abs(g - f) <= 2 * DEG and max(jaws) <= 5.0
         node.check(f'6 gripper {name}', ok,
                    f'gripper_joint {g / DEG:.1f}° (target {position / DEG:.1f}°), mimic finger '
-                   f'{"missing" if f is None else f"{f / DEG:.1f}°"}, effort {result.effort:.3f} N m')
+                   f'{"missing" if f is None else f"{f / DEG:.1f}°"}, effort {result.effort:.3f} N m, '
+                   f'jaws {jaws[0]:.1f}° and {jaws[1]:.1f}° off the gripper axis')
 
     # 7. Pick up a cube
     cube_lift(node)
@@ -318,13 +322,15 @@ def cube_lift(node):
     node.move(2.0, **pose(grasp_z + LIFT / 100))
     lift_offset, lift_tilt, _ = node.cube_offset()
     shift = lift_offset - grip_offset                 # how the cube moved in the jaws while lifting
-    slip, tilt, end = 0.0, lift_tilt, node.now() + 3.0
+    slip, tilt, worst_tilt, end = 0.0, lift_tilt, max(grip_tilt, lift_tilt), node.now() + 3.0
     while node.now() < end:                           # and whether it keeps moving while held
         offset, tilt, cube = node.cube_offset()
         slip = max(slip, np.linalg.norm(offset - lift_offset))
+        worst_tilt = max(worst_tilt, tilt)
         node.sleep(0.1)
     rise = cube[2] - cube0[2]
-    node.check('7 cube lift', rise >= 0.04 and slip <= 0.002 and np.linalg.norm(shift) <= 0.005,
+    node.check('7 cube lift', rise >= 0.04 and slip <= 0.002 and np.linalg.norm(shift) <= 0.003
+               and worst_tilt <= 5.0,
                f'cube {1000 * np.linalg.norm(cube0[:2] - tcp_grasp[:2]):.1f} mm from the tcp before the grasp, '
                f'gripper stalled={closed.stalled} at {node.pos("gripper_joint") / DEG:.1f}° '
                f'with {closed.effort:.3f} N m, rise {100 * rise:.1f} cm | while lifting the cube moved '
