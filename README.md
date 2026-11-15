@@ -12,7 +12,8 @@ AIROST 26/27 internship, IoT/ROS track.
 ├── docker/                     # Dockerfile + run script for the ROS 2 Humble environment
 ├── docs/                       # Weekly progress, project brief and documentation
 ├── src/                        # ROS 2 packages (colcon workspace source folder)
-│   └── fabri_arm_description/  # The arm: URDF from the CAD, RViz display, Gazebo simulation and checks
+│   ├── fabri_arm_description/  # The arm: URDF from the CAD, RViz display, Gazebo simulation and checks
+│   └── panda_move_to_xyz/      # MoveIt 2 node that moves the Panda's gripper to an XYZ target
 └── tests/                      # Host-side tests for docker/run.sh
 ```
 
@@ -57,7 +58,7 @@ cd ~/airost_ws
 ./docker/run.sh            # first run builds the image (~6 GB)
 ```
 
-Run `./docker/run.sh` again in another terminal to open a second shell in the same container. Use `./docker/run.sh rebuild` after changing the Dockerfile. It closes every shell in the running container and starts a fresh one from the new image.
+Run `./docker/run.sh` again in another terminal to open a second shell in the same container. To run a single command in the running container with ROS sourced, use `docker/exec.sh <command>`, for example `docker/exec.sh colcon build`. Use `./docker/run.sh rebuild` after changing the Dockerfile. It closes every shell in the running container and starts a fresh one from the new image.
 
 Only `~/ws` (this repo) survives when the container stops. Add packages to the Dockerfile instead of installing them inside the container.
 
@@ -98,7 +99,7 @@ Following the brief's recommended steps:
 
 1. **Done:** launch a pre-built arm (Panda) in Gazebo and RViz.
 2. **Done:** teleoperate the joints. This project's arm runs in RViz with a slider per joint, and in Gazebo with servo-like controllers.
-3. **Next:** command the arm to XYZ coordinates through MoveIt. With 5 joints the arm can't reach arbitrary 6-D poses, so goals will be position-only or top-down grasps.
+3. **In progress:** command the arm to XYZ coordinates through MoveIt. This works for the Panda (`panda_move_to_xyz`). Next is this project's arm, which needs its own MoveIt config. With 5 joints it can't reach arbitrary 6-D poses, so its goals will be position-only or top-down grasps.
 4. Combine the moves into colour-sorted pick and place: a camera, colour detection, and 3 cubes and 3 bins in the Gazebo world.
 
 ## Usage
@@ -115,6 +116,17 @@ ros2 launch fabri_arm_description display.launch.py
 RViz opens with a slider window for each joint. All sliders at zero is the firmware's home pose, with the arm straight up. The gripper slider opens the jaws from 0 (closed) to 0.72 rad (about 41 mm apart). The arm's STL meshes aren't in this repo because of the CAD licence. Without them the arm is drawn with boxes and a cylinder. [src/fabri_arm_description/meshes/README.md](src/fabri_arm_description/meshes/README.md) explains how to generate them from the CAD export.
 
 `colcon test --packages-select fabri_arm_description` checks the URDF against the firmware's inverse kinematics.
+
+### Move the Panda to an XYZ target
+
+Inside the container, in two shells:
+
+```bash
+ros2 launch moveit_resources_panda_moveit_config demo.launch.py
+ros2 run panda_move_to_xyz move_to_xyz --ros-args -p x:=0.4 -p y:=0.1 -p z:=0.4
+```
+
+The node asks MoveIt's `move_group` to plan and execute a move of the gripper to the target, in metres in the `panda_link0` frame, pointing straight down (`-p constrain_orientation:=false` drops that). It uses `move_group`'s action interface because MoveIt's Python API isn't packaged for Humble.
 
 ### Simulate the arm
 
