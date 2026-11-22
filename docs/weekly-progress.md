@@ -2,73 +2,225 @@
 
 ## Week 1 (27 Oct – 7 Nov 2026)
 
-**What I did**
-- Set up a ROS 2 Humble development environment in Docker on Ubuntu 26.10 (ROS 2 has no packages for 26.10). Image includes MoveIt 2, Gazebo 11, ros2_control and OpenCV.
-- Enabled NVIDIA GPU passthrough to the container (RTX 4050). RViz renders on the GPU at about 30 fps.
-- Ran the MoveIt Panda demo and verified motion planning by planning and executing moves to target poses in RViz.
+<table>
+<tr>
+<th align="left" width="28%">What progress have you achieved this past week?</th>
+<td>
 
-**What to do next**
+- Set up a ROS 2 Humble development environment in Docker. The image includes MoveIt 2, Gazebo 11, ros2_control and OpenCV.
+- Enabled NVIDIA GPU passthrough to the container (RTX 4050). RViz renders on the GPU at about 30 fps.
+- Ran the MoveIt Panda demo, and planned and executed moves to target poses in RViz.
+
+</td>
+</tr>
+<tr>
+<th align="left">Proof of progress (screenshots, links, photos)</th>
+<td>
+
+- [2862a58](https://github.com/ThisNotDavid/airost-arm-sorting/commit/2862a58): Docker-based ROS 2 Humble environment
+- [931b70d](https://github.com/ThisNotDavid/airost-arm-sorting/commit/931b70d): host GPU group named in the container
+
+The MoveIt Panda demo in RViz, running in the container:
+
+![RViz with the MoveIt Panda demo and its MotionPlanning panel](images/week1-panda-moveit-rviz.png)
+
+`glxinfo` inside the container: OpenGL renders on the RTX 4050.
+
+![Terminal in the container showing the OpenGL renderer is the NVIDIA GeForce RTX 4050 Laptop GPU](images/week1-container-gpu.png)
+
+The week's commits on GitHub:
+
+![GitHub commit list for 6 Nov 2026](images/week1-commits.png)
+
+</td>
+</tr>
+<tr>
+<th align="left">What challenges/problems are you encountering?</th>
+<td>
+
+- **Solved:** ROS 2 has no packages for Ubuntu 26.10, my laptop's release at the time. Everything runs in a Docker container instead.
+- **Open:** waiting for the mentor to confirm whether the arm can be exported from existing Fusion 360 CAD, or must be redone in SolidWorks with sw2urdf.
+
+</td>
+</tr>
+<tr>
+<th align="left">What have you learnt this past week?</th>
+<td>
+
+- Each ROS 2 release is built for one Ubuntu LTS release, so a container separates the ROS version from the host OS.
+- How to pass an NVIDIA GPU into a container (`--gpus all`) and offload rendering to it on a hybrid-graphics laptop (`__NV_PRIME_RENDER_OFFLOAD`).
+- How MoveIt plans and executes in RViz: pick a planning group, set a goal pose, plan, then execute the plan on the controllers.
+
+</td>
+</tr>
+<tr>
+<th align="left">What is the plan for next week?</th>
+<td>
+
 - Teleoperate the joints (RViz sliders, rqt) to understand the arm's degrees of freedom.
 - Write a MoveIt script (Python or C++) to send the arm to given XYZ coordinates.
-- Start the arm CAD and test environment (3 colour bins, 3 coloured cubes) and export to URDF.
+- Start the arm CAD and the test environment (3 colour bins, 3 coloured cubes) and export them to URDF.
 
-**Blockers**
-- Waiting for mentor confirmation on whether the arm can be exported from existing Fusion 360 CAD, or must be redone in SolidWorks with sw2urdf.
+</td>
+</tr>
+</table>
 
 ## Week 2 (8 – 15 Nov 2026)
 
-**What I did**
-- Reviewed and hardened the Docker setup. ROS 2 traffic now stays on the laptop (`ROS_LOCALHOST_ONLY=1`), only my own user can open windows on the display, and `./docker/run.sh rebuild` now replaces the running container instead of reattaching to the old one. Added `tests/run_sh_test.sh` to check this without Docker.
+<table>
+<tr>
+<th align="left" width="28%">What progress have you achieved this past week?</th>
+<td>
+
+- Hardened the Docker setup. ROS 2 traffic stays on the laptop, only my own user can open windows on the display, and `./docker/run.sh rebuild` replaces the running container. `tests/run_sh_test.sh` checks this without Docker.
 - Rebuilt the image on Ubuntu 26.04 LTS and verified it end to end: GPU rendering, the Panda demo in RViz, a second terminal attaching to the same container, and a rebuild.
 - Chose the arm: the open-source Cults3D design I built and programmed for the UTM Robotic Arm Workshop 2025 ([my-first-robotic-arm](https://github.com/ThisNotDavid/my-first-robotic-arm)). It has 5 rotary joints (base yaw, shoulder, elbow, wrist roll, wrist pitch) plus a gripper, with a 12 cm upper arm and forearm.
-- Mentor approved exporting the URDF from Fusion 360 instead of SolidWorks + sw2urdf, and a 5-axis arm instead of 6-axis. This clears Week 1's blocker.
-- Wrote a MoveIt 2 node, `panda_move_to_xyz`, that moves the Panda's gripper to an XYZ target, pointing straight down. It drives `move_group` through its action interface, since MoveIt's Python API isn't packaged for Humble. Added `docker/exec.sh` to run one command in the running container.
-- The design's licence is Cults "Private use", so the CAD file stays out of this public repo. `cad/README.md` says where to get it.
-- Built the arm's ROS 2 package, `fabri_arm_description`. The URDF is generated from the Fusion 360 file: a script on Windows exports it, and `cad_to_home.py` converts that export.
-  - All joints at zero is the firmware's home pose, and every joint angle is the servo angle minus a fixed offset. Limits come from the servo ranges.
-  - A test runs the firmware's inverse kinematics through the URDF: link angles match exactly and the gripper points straight down.
-  - The CAD showed the export had swapped the wrist roll and pitch names, and that the roll comes first.
-  - It also showed two offsets the firmware ignores: the shoulder shaft is 13.9 mm in front of the base axis and the forearm is 122.3 mm long. Firmware targets land about 16 mm off on the real arm.
+- Wrote `panda_move_to_xyz`, a MoveIt 2 node that moves the Panda's gripper to an XYZ target, pointing straight down. Added `docker/exec.sh` to run one command in the running container.
+- Built the arm's ROS 2 package, `fabri_arm_description`. The URDF is generated from the Fusion 360 file: a script on Windows exports it, and `cad_to_home.py` converts that export. All joints at zero is the firmware's home pose, and every joint angle is the servo angle minus a fixed offset.
 - Viewed the arm in RViz with a slider per joint (the brief's teleoperation step).
-- Simulated the arm in Gazebo Classic with servo-like control: a PID per joint with torque capped at the MG996R and SG90 stall torque. `sim_check.py` passes all 20 checks. The arm holds still, reaches its joint limits and holds the worst gravity load at 58 % of the shoulder servo's torque. It hits the firmware's targets with the gripper pointing down, and picks up and holds a 25 mm cube.
-- Fixed the cube tilting in the gripper. The export's simplified collision shape filled the gaps between the base legs, and its fingers closed in a V. The gripper is now modelled as its real 4-bar linkage, rebuilt from the pin holes in the mesh, so the cube is held flat (under 1° of tilt).
-- Meshes stay on my laptop and are git-ignored. Anyone cloning the repo gets the same arm drawn and simulated with boxes and a cylinder. This settles last week's licence blocker for now.
+- Simulated the arm in Gazebo Classic with servo-like control: a PID per joint with torque capped at the MG996R and SG90 stall torque. The arm holds still, reaches its joint limits, holds the worst gravity load at 58 % of the shoulder servo's torque, hits the firmware's targets with the gripper pointing down, and picks up and holds a 25 mm cube.
 
-**What to do next**
+</td>
+</tr>
+<tr>
+<th align="left">Proof of progress (screenshots, links, photos)</th>
+<td>
+
+- [e1fce79](https://github.com/ThisNotDavid/airost-arm-sorting/commit/e1fce79): project brief and arm CAD instructions
+- [b88d7a7](https://github.com/ThisNotDavid/airost-arm-sorting/commit/b88d7a7): hardened `run.sh` and its test
+- [a43e70d](https://github.com/ThisNotDavid/airost-arm-sorting/commit/a43e70d): `fabri_arm_description`, the URDF from the CAD, RViz and the Gazebo sim
+- [2ed2012](https://github.com/ThisNotDavid/airost-arm-sorting/commit/2ed2012): the gripper's 4-bar linkage
+- [bc95310](https://github.com/ThisNotDavid/airost-arm-sorting/commit/bc95310): the Panda move-to-XYZ node and `exec.sh`
+- Tests: `tests/run_sh_test.sh` and `test_firmware_fk.py` pass, and `sim_check.py` passes all 20 checks (on Gazebo Classic at the time).
+
+The arm in RViz, posed with the Joint State Publisher's sliders, one per joint:
+
+![RViz showing the arm with the Joint State Publisher slider window](images/week2-arm-rviz-sliders.png)
+
+The arm in Gazebo Classic with the test cube:
+
+![Gazebo Classic showing the arm with its gripper open beside a red cube](images/week2-arm-gazebo-cube.png)
+
+</td>
+</tr>
+<tr>
+<th align="left">What challenges/problems are you encountering?</th>
+<td>
+
+- **Solved:** week 1's blocker. The mentor approved exporting the URDF from Fusion 360 instead of SolidWorks + sw2urdf, and a 5-axis arm instead of 6-axis.
+- **Solved:** the design's licence is Cults "Private use", so the CAD and the meshes stay out of this public repo (`cad/README.md` says where to get the CAD). Anyone cloning the repo gets the arm drawn and simulated with boxes and a cylinder.
+- **Solved:** the export had swapped the wrist roll and pitch names, and the roll comes first in the chain.
+- **Solved:** a held cube tilted in the gripper. The export's simplified collision shape filled the gaps between the base legs, and its welded fingers closed in a V. The gripper is now modelled as its real 4-bar linkage, rebuilt from the pin holes in the mesh, and the cube is held flat (under 1° of tilt).
+- **Found:** the CAD shows two offsets the firmware ignores. The shoulder shaft is 13.9 mm in front of the base axis and the forearm is 122.3 mm long, so firmware targets land about 16 mm off on the real arm.
+- **Open:** to check with the mentor whether it is fine that the public repo shows the arm as simple shapes.
+
+</td>
+</tr>
+<tr>
+<th align="left">What have you learnt this past week?</th>
+<td>
+
+- How URDF and xacro describe a robot (link frames, joint axes, limits), and why the choice of zero pose matters: here it makes each joint angle the servo angle minus a fixed offset.
+- Checking a model against known-good code: running the firmware's inverse kinematics through the URDF confirmed the joint chain and exposed the CAD's offsets.
+- How ros2_control drives simulated joints: an effort PID per joint, with the torque capped, behaves like a hobby servo.
+- URDF only describes trees, so a closed linkage like the 4-bar gripper needs a loop joint in the physics engine, and RViz needs fitted mimic joints.
+- Collision geometry matters as much as visuals: a simplified hull silently changed how the cube sat.
+- MoveIt can be driven through `move_group`'s `/move_action` action, the same interface RViz's MotionPlanning panel uses.
+
+</td>
+</tr>
+<tr>
+<th align="left">What is the plan for next week?</th>
+<td>
+
 - Set up MoveIt for this arm (`fabri_arm_moveit_config`). With 5 joints it can't reach every 6-D pose, so use position-only IK and top-down grasps.
 - Send this arm to given XYZ coordinates through MoveIt, as `panda_move_to_xyz` does for the Panda.
 - Build the test environment in Gazebo: 3 colour bins, 3 coloured cubes and a camera.
 - On the real arm, check three things the sim assumes: which way the wrist roll servo turns, how the gripper servo angle maps to jaw opening, and that wrist pitch at 90° puts the gripper in line with the forearm.
 
-**Blockers**
-- None. To check with the mentor: is it fine that the public repo shows the arm as simple shapes (the real meshes can't be shared)?
+</td>
+</tr>
+</table>
 
 ## Week 3 (16 – 22 Nov 2026)
 
-**What I did**
-- Moved the whole stack to the latest releases: ROS 2 Lyrical Luth (LTS to 2031, on Ubuntu 26.04, the same as my laptop), Gazebo Jetty and MoveIt 2.15. Gazebo Classic is end of life, and Lyrical no longer ships its ROS packages.
-- Ported the arm's simulation to Gazebo Jetty, using the existing `sim_check.py` as the spec. All 20 checks pass, and the joints track more tightly than before (0.1° instead of up to 1°). What changed:
-  - Gazebo's DART engine can't close the gripper's 4-bar loops, so `gz_ros2_control` now drives the other finger, the rockers and the jaws through mimic joints.
-  - With rigid contacts, the jaws' small real-world tilt (under 4°) let a held cube tip over, so the model keeps the jaws parallel. The cube is now held with at most 3.5° of tilt (it was tipping 35°).
-  - The gripper uses a trajectory controller, because Lyrical has no gripper action controller. DART locks a velocity-driven joint that starts exactly on its limit, so mimic joints get 0.01 rad of slack.
-  - The second finger copies the first through a very stiff mimic servo. During fast arm moves the two fight, and the vibration walks a held cube along the jaws (11 mm in one fast swing, and once it dropped the blue cube beside its bin). The sorter now carries cubes at a third of its normal speed, and the cube moves under 0.5 mm over 8 swings. A separate servo per finger stopped the vibration, but the fingers then closed unevenly and tipped the cube, so I didn't keep it.
-- Wrote an analytic IK on the real CAD geometry (the firmware's triangle, plus the 13.9 mm shoulder offset, the 122.3 mm forearm and the TCP's 4.5 mm side offset). A test checks it against the URDF: every target lands within 1 mm with the gripper pointing down. The firmware's version was 16 mm off.
+<table>
+<tr>
+<th align="left" width="28%">What progress have you achieved this past week?</th>
+<td>
+
+- Moved the whole stack to the latest releases: ROS 2 Lyrical Luth (LTS to 2031, on Ubuntu 26.04, the same as my laptop), Gazebo Jetty and MoveIt 2.15. Ported the arm's simulation to Gazebo Jetty, using `sim_check.py` as the spec. All 20 checks pass, and the joints track more tightly than before (0.1° instead of up to 1°).
+- Wrote an analytic IK on the real CAD geometry: the firmware's triangle plus the 13.9 mm shoulder offset, the 122.3 mm forearm and the TCP's 4.5 mm side offset. Every target lands within 1 mm with the gripper pointing down. The firmware's version was 16 mm off.
 - Set up MoveIt for the arm (`fabri_arm_moveit_config`): planning groups, collision pairs from `collisions_updater`, limits and controllers.
 - Built the test environment: a red, a green and a blue cube on a loading lane, three bins of matching colours, and an overhead camera.
-- Wrote `sort_cubes.py`:
-  - OpenCV finds each cube and its colour.
-  - The colour picks the bin, with no cube-to-bin mapping in the code.
-  - MoveIt plans each move around the bins, with the held cube attached to the gripper.
-- Wrote `sort_check.py`, which shuffles the cubes into a random order, runs the sorter and checks with Gazebo's ground truth that every cube is in its own bin. On the final code it passes 10/10 for three different orders. Each run takes about 2 minutes and lands the cubes within 14 mm of the bin centres.
-- A code review found two holes, now fixed and covered by `sort_check.py`:
-  - The sorter reported success while a cube lay out of reach. It now names the cube and exits with an error.
-  - A run that crashed mid-carry left a phantom cube on the gripper in MoveIt, which blocked every later grasp. The sorter now clears MoveIt's scene first.
+- Wrote `sort_cubes.py`. OpenCV finds each cube and its colour, the colour picks the bin (there is no cube-to-bin mapping in the code), and MoveIt plans each move around the bins with the held cube attached to the gripper.
+- Wrote `sort_check.py`, which shuffles the cubes into a random order, runs the sorter and checks with Gazebo's ground truth that every cube is in its own bin.
 - Wrote the code test-first: the IK, the detection (on synthetic images) and the end-to-end check were each written and seen failing before the code that passes them.
 
-**What to do next**
+</td>
+</tr>
+<tr>
+<th align="left">Proof of progress (screenshots, links, photos)</th>
+<td>
+
+- [82cd20a](https://github.com/ThisNotDavid/airost-arm-sorting/commit/82cd20a): `exec.sh` and `move_to_xyz` fixes
+- [b32a945](https://github.com/ThisNotDavid/airost-arm-sorting/commit/b32a945): RViz flicker fix
+- [924710b](https://github.com/ThisNotDavid/airost-arm-sorting/commit/924710b): the move to ROS 2 Lyrical and Gazebo Jetty
+- [7c4b656](https://github.com/ThisNotDavid/airost-arm-sorting/commit/7c4b656): the MoveIt config for the arm
+- [748ea4c](https://github.com/ThisNotDavid/airost-arm-sorting/commit/748ea4c): sorting the cubes by detected colour
+- Tests: `sim_check.py` passes all 20 checks. `sort_check.py` passes 10/10 for three different cube orders, about 2 minutes each, with the cubes within 14 mm of the bin centres. `colcon test` passes 28/28.
+
+The overhead camera at home. `detect_cubes()` finds all three cubes and their positions:
+
+![The overhead camera image with each detected cube boxed and labelled with its colour and position](images/week3-overhead-detection.png)
+
+Gazebo after `sort_cubes.py` has finished: each cube is in the bin of its colour.
+
+![Gazebo view of the arm at home with the red, green and blue cubes inside the red, green and blue bins](images/week3-gazebo-sorted.png)
+
+RViz during a carry. The held cube (purple) is attached to the gripper, and MoveIt plans around the ground, the bins and the cubes (green). The orange arm is the MotionPlanning panel's goal marker.
+
+![RViz showing the arm carrying a cube, with MoveIt's planning scene](images/week3-rviz-carry.png)
+
+</td>
+</tr>
+<tr>
+<th align="left">What challenges/problems are you encountering?</th>
+<td>
+
+- **Solved:** Gazebo Classic is end of life, and Lyrical no longer ships its ROS packages, so the simulation had to be ported to Gazebo Jetty.
+- **Solved:** Gazebo's DART engine can't close the gripper's 4-bar loops. `gz_ros2_control` now drives the second finger, the rockers and the jaws through mimic joints. DART also locks a velocity-driven joint that starts exactly on its limit, so mimic joints get 0.01 rad of slack.
+- **Solved:** with rigid contacts, the jaws' small real-world tilt (under 4°) let a held cube tip over (35°). The model keeps the jaws parallel, and the cube is now held with at most 3.5° of tilt.
+- **Solved:** Lyrical has no gripper action controller, so the gripper uses a trajectory controller.
+- **Worked around:** the second finger copies the first through a very stiff mimic servo. During fast arm moves the two fight, and the vibration walked a held cube along the jaws (11 mm in one fast swing, and once it dropped the blue cube beside its bin). The sorter now carries cubes at a third of its normal speed, and the cube moves under 0.5 mm over 8 swings. A separate servo per finger stopped the vibration, but the fingers then closed unevenly and tipped the cube, so I didn't keep it.
+- **Solved:** a code review found two holes. The sorter reported success while a cube lay out of reach, and a run that crashed mid-carry left a phantom cube on the gripper in MoveIt, which blocked every later grasp. Both are fixed and covered by `sort_check.py`.
+- **Solved:** RViz flickered on my laptop. Measuring showed RViz's 3D view resizing back and forth about 900 times a second, because GNOME's text scaling (1.12) gave Qt a fractional scale factor. The container now sets `QT_ENABLE_HIGHDPI_SCALING=0`.
+- **Open:** to tell the mentor that the project now runs ROS 2 Lyrical on Ubuntu 26.04 (in Docker), not the brief's Ubuntu 22.04, because Gazebo Classic is end of life.
+
+</td>
+</tr>
+<tr>
+<th align="left">What have you learnt this past week?</th>
+<td>
+
+- Porting from Gazebo Classic to Gazebo Jetty: `ros_gz_sim` starts the world and spawns the robot, `ros_gz_bridge` carries the clock and the camera images, and `gz_ros2_control` runs the controllers.
+- The physics engine's limits shape the model: DART has no closed loops, rigid contacts need flat gripper pads, and a velocity-driven joint locks if it starts exactly on its limit.
+- MoveIt's planning scene: adding collision objects, attaching a held object to the gripper so plans keep it clear of the bin walls, and why a stale attached object blocks every later plan.
+- Colour detection with HSV thresholds and blob sizes, and turning a pixel into a position on the table with the camera's pinhole model.
+- An analytic IK for a 5-DOF arm: with the wrist roll fixed, a top-down grasp is a two-link triangle in the arm's plane plus the base angle.
+- Test-first development: writing each test and seeing it fail before writing the code that passes it.
+- Debugging by measurement: counting the RViz window's resize events found the flicker's cause after guesses about the GPU and the display driver had failed.
+
+</td>
+</tr>
+<tr>
+<th align="left">What is the plan for next week?</th>
+<td>
+
 - Optional extra: find the bins from ArUco markers instead of their fixed positions.
 - Record a demo video of the sort in Gazebo and RViz.
 - On the real arm, check the same three things as last week, and also how far the real jaws turn as they open.
 
-**Blockers**
-- None. To tell the mentor: the brief says Ubuntu 22.04, but the project now runs ROS 2 Lyrical on Ubuntu 26.04 (in Docker), because Gazebo Classic is end of life.
+</td>
+</tr>
+</table>
