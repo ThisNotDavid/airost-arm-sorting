@@ -66,6 +66,8 @@ check() {
 run_case stopped
 check "A: ROS 2 discovery stays on localhost" \
   grep -qE '^docker run .*-e ROS_LOCALHOST_ONLY=1( |$)' "$FAKE_DIR/log"
+check "A3: Qt high-DPI scaling is off, so RViz's 3D view doesn't flicker" \
+  grep -qE '^docker run .*-e QT_ENABLE_HIGHDPI_SCALING=0( |$)' "$FAKE_DIR/log"
 check "B: X access only for this user, nothing wider" \
   test "$(grep '^xhost' "$FAKE_DIR/log")" = "xhost +SI:localuser:$(id -un)"
 

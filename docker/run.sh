@@ -31,6 +31,9 @@ xhost +SI:localuser:"$(id -un)" >/dev/null
 
 # ROS_LOCALHOST_ONLY keeps ROS 2 discovery off the lab Wi-Fi, so other people's
 # nodes on domain 0 can't see or drive yours. Remove it for a networked robot.
+# QT_ENABLE_HIGHDPI_SCALING=0: with a fractional scale (GNOME text scaling sets Xft.dpi), RViz's 3D
+# view flips between its logical and device-pixel sizes about 900 times a second, which flickers.
+# QT_SCREEN_SCALE_FACTORS=1 doesn't stop it.
 docker run -it --rm \
   --name "$NAME" \
   --net=host --ipc=host \
@@ -38,6 +41,7 @@ docker run -it --rm \
   -e DISPLAY="$DISPLAY" \
   -e ROS_LOCALHOST_ONLY=1 \
   -e QT_X11_NO_MITSHM=1 \
+  -e QT_ENABLE_HIGHDPI_SCALING=0 \
   -e NVIDIA_DRIVER_CAPABILITIES=all \
   -e __NV_PRIME_RENDER_OFFLOAD=1 \
   -e __GLX_VENDOR_LIBRARY_NAME=nvidia \
