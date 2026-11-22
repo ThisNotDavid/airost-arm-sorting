@@ -30,7 +30,7 @@ from rclpy.action import ActionClient
 from rclpy.duration import Duration
 from rclpy.node import Node
 from rclpy.parameter import Parameter
-from sensor_msgs.msg import CameraInfo, Image
+from sensor_msgs.msg import CameraInfo, Image, JointState
 from shape_msgs.msg import SolidPrimitive
 from trajectory_msgs.msg import JointTrajectoryPoint
 
@@ -49,6 +49,7 @@ TAG_OFFSET = 0.065
 TAG_Z = 0.001  # m, the tags' top face
 ABOVE = 0.08            # m, tcp height for travel: a held cube clears the bin walls
 OPEN, CLOSED = 0.72, 0.0  # gripper_joint, rad
+HOLD_MIN = 0.30  # rad, gripper_joint stops above this on a cube (0.445 on a 25 mm one), empty jaws close to 0
 GRIPPER_LINKS = ['gripper_base_link', 'tcp', 'finger_left_link', 'finger_right_link',
                  'finger_left_rocker_link', 'finger_right_rocker_link',
                  'finger_left_jaw_link', 'finger_right_jaw_link']
@@ -217,9 +218,10 @@ class Sorter(Node):
         super().__init__('sort_cubes', parameter_overrides=[
             Parameter('use_sim_time', Parameter.Type.BOOL, True)])
         self.bridge = CvBridge()
-        self.image, self.k, self.d = None, None, None
+        self.image, self.k, self.d, self.grip_q = None, None, None, None
         self.create_subscription(Image, 'overhead_camera/image_raw', self.on_image, 1)
         self.create_subscription(CameraInfo, 'overhead_camera/camera_info', self.on_info, 1)
+        self.create_subscription(JointState, 'joint_states', self.on_joints, 10)
         self.move_group = ActionClient(self, MoveGroup, 'move_action')
         self.grip = ActionClient(self, FollowJointTrajectory, 'gripper_controller/follow_joint_trajectory')
         self.scene = self.create_client(ApplyPlanningScene, 'apply_planning_scene')
@@ -230,6 +232,14 @@ class Sorter(Node):
 
     def on_info(self, msg):
         self.k, self.d = list(msg.k), list(msg.d)
+
+    def on_joints(self, msg):
+        if 'gripper_joint' in msg.name:
+            self.grip_q = msg.position[msg.name.index('gripper_joint')]
+
+    def holding(self):
+        """Whether the closed jaws stopped on a cube."""
+        return self.grip_q is not None and self.grip_q > HOLD_MIN
 
     def wait(self, future, timeout=120.0):
         rclpy.spin_until_future_complete(self, future, timeout_sec=timeout)
@@ -362,11 +372,16 @@ class Sorter(Node):
             bx, by, _ = bins[colour]  # the bin is chosen by colour alone
             self.get_logger().info(f'cycle {cycle + 1}: {colour} cube at ({x:.3f}, {y:.3f}) m '
                                    f'-> {colour} bin at ({bx:.3f}, {by:.3f}) m')
-            if not (self.to(x, y, ABOVE) and self.to(x, y, CUBE / 2)):
+            reached = self.to(x, y, ABOVE) and self.to(x, y, CUBE / 2)
+            if reached:
+                self.gripper(CLOSED)
+            if not (reached and self.holding()):  # blocked by a corner, knocked away or misjudged: look again
+                self.get_logger().error(f'missed the {colour} cube')
+                self.remove([name])  # the jaws may be inside its box, and MoveIt won't plan a move out of one
+                self.cubes.remove(name)
                 continue
-            self.gripper(CLOSED)
             self.apply(attach=[name])
-            ok = self.to(x, y, ABOVE, CARRY_SPEED) and self.to(bx, by, ABOVE, CARRY_SPEED)
+            ok = self.to(x, y, ABOVE, CARRY_SPEED) and self.to(bx, by, ABOVE, CARRY_SPEED) and self.holding()
             self.gripper(OPEN)
             self.apply(detach=[name])
             self.remove([name])

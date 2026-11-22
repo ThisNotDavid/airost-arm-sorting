@@ -33,6 +33,8 @@ from tf2_ros import Buffer, TransformListener
 from trajectory_msgs.msg import JointTrajectoryPoint
 from urdf_parser_py.urdf import URDF
 
+from sort_cubes import CLOSED, HOLD_MIN
+
 ARM = ['waist_joint', 'shoulder_joint', 'elbow_joint', 'wrist_roll_joint', 'wrist_pitch_joint']
 DEG = math.pi / 180
 
@@ -355,7 +357,8 @@ def cube_lift(node):
     _, cube0, _ = node.entity('test_cube')
 
     node.move(2.0, **pose(grasp_z))
-    closed = node.gripper(0.0)
+    closed = node.gripper(CLOSED)
+    held_q = node.pos('gripper_joint')             # sort_cubes.py's test for a held cube
     grip_offset, grip_tilt, _ = node.cube_offset()
 
     node.move(2.0, **pose(grasp_z + LIFT / 100))
@@ -369,9 +372,9 @@ def cube_lift(node):
         node.sleep(0.1)
     rise = cube[2] - cube0[2]
     node.check('7 cube lift', rise >= 0.04 and slip <= 0.002 and np.linalg.norm(shift) <= 0.003
-               and worst_tilt <= 5.0,
+               and worst_tilt <= 5.0 and held_q > HOLD_MIN,
                f'cube {1000 * np.linalg.norm(cube0[:2] - tcp_grasp[:2]):.1f} mm from the tcp before the grasp, '
-               f'gripper stalled={closed.stalled} at {node.pos("gripper_joint") / DEG:.1f}° '
+               f'gripper stalled={closed.stalled} at {held_q:.3f} rad (held above {HOLD_MIN}) '
                f'with {closed.effort:.3f} N m, rise {100 * rise:.1f} cm | while lifting the cube moved '
                f'{1000 * np.linalg.norm(shift[:2]):.1f} mm sideways and {1000 * shift[2]:+.1f} mm vertically '
                f'in the jaws, tilt {grip_tilt:.1f}° -> {lift_tilt:.1f}° | then slipped {1000 * slip:.1f} mm '

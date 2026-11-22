@@ -8,6 +8,7 @@ waist axis. The firmware assumes it is on the waist axis, so the real arm lands 
 from where the firmware aims. From the shoulder shaft the wrist is 4.3 mm off, because the
 forearm is 122.3 mm (not 120) and the wrist sits 3.7 mm to one side of the arm plane.
 """
+import itertools
 import math
 import subprocess
 import sys
@@ -138,3 +139,38 @@ def test_tcp_ik_rejects_unreachable(target):
     from sort_cubes import tcp_q
     with pytest.raises(ValueError):
         tcp_q(*target)
+
+
+# ---- the grasp: where the jaws meet a cube ----
+
+def jaw_boxes(robot, grip):
+    """Each jaw's collision box as (lowest, highest) corner at home with gripper_joint at grip."""
+    q = {'gripper_joint': grip}
+    q.update({j.name: (1.0 if j.mimic.multiplier is None else j.mimic.multiplier) * grip
+              for j in robot.joints if j.mimic is not None and j.mimic.joint == 'gripper_joint'})
+    pose = fk(robot, q)
+    boxes = []
+    for name in ('finger_left_jaw_link', 'finger_right_jaw_link'):
+        r, p = pose[name]
+        c = robot.link_map[name].collision
+        half = np.array(c.geometry.size) / 2
+        corners = [p + r @ (np.array(c.origin.xyz) + half * s) for s in itertools.product((-1, 1), repeat=3)]
+        boxes.append((np.min(corners, 0), np.max(corners, 0)))
+    return boxes
+
+
+def test_hold_min_between_empty_and_held(robot):
+    """sort_cubes.py takes gripper_joint above HOLD_MIN after closing to mean the jaws hold a cube:
+    empty jaws close to CLOSED, and a cube stops them where the gap between them equals its side."""
+    from sort_cubes import CLOSED, CUBE, HOLD_MIN
+
+    def gap(grip):
+        """Gap between the jaws (m). At home the jaws close along y."""
+        (_, l_hi), (r_lo, _) = sorted(jaw_boxes(robot, grip), key=lambda b: b[0][1])
+        return r_lo[1] - l_hi[1]
+
+    lo, hi = 0.0, robot.joint_map['gripper_joint'].limit.upper
+    while hi - lo > 1e-6:  # the gap grows as the gripper opens
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if gap(mid) < CUBE else (lo, mid)
+    assert CLOSED < HOLD_MIN < lo

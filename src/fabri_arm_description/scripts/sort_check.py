@@ -5,11 +5,11 @@
     ros2 launch fabri_arm_moveit_config move_group.launch.py       # add rviz:=false to run headless
     ros2 run fabri_arm_description sort_check.py [seed]
 
-Puts the cubes on the loading lane in a random order, moves the bins round so their colours are in
-a different order from the world's, leaves in MoveIt what a crashed run would, runs sort_cubes.py,
-then checks with Gazebo's ground truth that every cube is in the bin of its colour. Last, it leaves
-one cube out of reach and checks that sort_cubes.py fails. Each check prints PASS or FAIL with its
-numbers. The exit code is 1 if any check fails.
+Puts the cubes on the loading lane in a random order, turned 0°, 25° and 45° from square, moves the
+bins round so their colours are in a different order from the world's, leaves in MoveIt what a
+crashed run would, runs sort_cubes.py, then checks with Gazebo's ground truth that every cube is in
+the bin of its colour. Last, it leaves one cube out of reach and checks that sort_cubes.py fails.
+Each check prints PASS or FAIL with its numbers. The exit code is 1 if any check fails.
 """
 import math
 import random
@@ -35,6 +35,7 @@ OUT_OF_REACH = 0.30             # m from the waist axis, past the 0.256 m grasp 
 SORT_TIMEOUT = 900              # s of wall time for sort_cubes.py
 BIN_R = 0.21                    # m, the bins' distance from the waist axis in worlds/sort.world
 BIN_SLOTS = [-75 * DEG, -50 * DEG, -25 * DEG]  # the bins' azimuths there, red, green, blue, each facing the arm
+TURNS = [0, 25, 45]             # degrees each cube is turned from facing the arm: square, part turned, worst case
 
 
 def yaw(q):
@@ -79,15 +80,18 @@ def run(node, seed):
         node.check(f'1 home with the gripper at {grip:.2f} rad is valid in MoveIt', res.valid,
                    ', '.join(f'{c.contact_body_1}-{c.contact_body_2}' for c in res.contacts) or 'no contacts')
 
-    # 2. Cubes on the lane in a random order, faces towards the arm
-    order = COLOURS[:]
-    random.Random(seed).shuffle(order)
+    # 2. Cubes on the lane in a random order, turned by random ones of TURNS: the 5-axis arm can't turn
+    # its gripper to match, and a 45° cube is 35.4 mm across, against the jaws' 37.1 mm open
+    rng = random.Random(seed)
+    order, turns = COLOURS[:], TURNS[:]
+    rng.shuffle(order)
+    rng.shuffle(turns)
     ok = True
-    for colour, r in zip(order, SLOTS):
-        ok &= place(node, colour, *polar(r, LANE), LANE)
+    for colour, r, turn in zip(order, SLOTS, turns):
+        ok &= place(node, colour, *polar(r, LANE), LANE + turn * DEG)
     node.sleep(1.0)
-    node.check('2 shuffle the cubes', ok,
-               f'seed {seed}: ' + ', '.join(f'{c} at {100 * r:.1f} cm' for c, r in zip(order, SLOTS)))
+    node.check('2 shuffle the cubes', ok, f'seed {seed}: ' + ', '.join(
+        f'{c} at {100 * r:.1f} cm turned {t}°' for c, r, t in zip(order, SLOTS, turns)))
 
     # 2b. Turn the bins' colours round their slots, never back to the world's order: check 4 then
     # passes only if sort_cubes.py found the bins by their tags
