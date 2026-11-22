@@ -51,7 +51,7 @@
       Sorting scene. Cubes sit on a loading lane at azimuth 20°, faces towards the arm (its roll
       joint can't turn the gripper about vertical). Bins are open-topped, 60 mm across and 30 mm
       tall, at 0.21 m from the waist axis, clear of the base legs (about -90°, -18° and 54°, out to
-      0.176 m). sort_cubes.py keeps the bin positions and camera pose in step with this file.
+      0.176 m). sort_cubes.py finds the bins and the camera pose from the ArUco tags below.
     -->
     <model name="blue_cube">
       <pose>0.112763 0.041042 0.013500000000000002 0 0 0.349066</pose>
@@ -102,6 +102,11 @@
         <collision name="wall3"><pose>0.0000 -0.0285 0.015 0 0 0</pose><geometry><box><size>0.054 0.003 0.03</size></box></geometry></collision>
         <visual name="wall3_visual"><pose>0.0000 -0.0285 0.015 0 0 0</pose><geometry><box><size>0.054 0.003 0.03</size></box></geometry>
           <material><ambient>0.8 0.1 0.1 1</ambient><diffuse>0.8 0.1 0.1 1</diffuse></material></visual>
+        <!-- visual only: the ArUco tag, 40 mm black square in a one-cell white margin. Turned 90° because gz maps the texture onto a box top a quarter turn round -->
+        <visual name="tag"><pose>0.065 0 0.0005 0 0 1.5707963</pose>
+          <geometry><box><size>0.05333 0.05333 0.001</size></box></geometry>
+          <material><diffuse>1 1 1 1</diffuse>
+            <pbr><metal><metalness>0</metalness><roughness>1</roughness><albedo_map>markers/aruco_10.png</albedo_map></metal></pbr></material></visual>
       </link>
     </model>
     <model name="green_bin">
@@ -120,6 +125,11 @@
         <collision name="wall3"><pose>0.0000 -0.0285 0.015 0 0 0</pose><geometry><box><size>0.054 0.003 0.03</size></box></geometry></collision>
         <visual name="wall3_visual"><pose>0.0000 -0.0285 0.015 0 0 0</pose><geometry><box><size>0.054 0.003 0.03</size></box></geometry>
           <material><ambient>0.1 0.8 0.1 1</ambient><diffuse>0.1 0.8 0.1 1</diffuse></material></visual>
+        <!-- visual only: the ArUco tag, 40 mm black square in a one-cell white margin. Turned 90° because gz maps the texture onto a box top a quarter turn round -->
+        <visual name="tag"><pose>0.065 0 0.0005 0 0 1.5707963</pose>
+          <geometry><box><size>0.05333 0.05333 0.001</size></box></geometry>
+          <material><diffuse>1 1 1 1</diffuse>
+            <pbr><metal><metalness>0</metalness><roughness>1</roughness><albedo_map>markers/aruco_11.png</albedo_map></metal></pbr></material></visual>
       </link>
     </model>
     <model name="blue_bin">
@@ -138,6 +148,40 @@
         <collision name="wall3"><pose>0.0000 -0.0285 0.015 0 0 0</pose><geometry><box><size>0.054 0.003 0.03</size></box></geometry></collision>
         <visual name="wall3_visual"><pose>0.0000 -0.0285 0.015 0 0 0</pose><geometry><box><size>0.054 0.003 0.03</size></box></geometry>
           <material><ambient>0.1 0.1 0.8 1</ambient><diffuse>0.1 0.1 0.8 1</diffuse></material></visual>
+        <!-- visual only: the ArUco tag, 40 mm black square in a one-cell white margin. Turned 90° because gz maps the texture onto a box top a quarter turn round -->
+        <visual name="tag"><pose>0.065 0 0.0005 0 0 1.5707963</pose>
+          <geometry><box><size>0.05333 0.05333 0.001</size></box></geometry>
+          <material><diffuse>1 1 1 1</diffuse>
+            <pbr><metal><metalness>0</metalness><roughness>1</roughness><albedo_map>markers/aruco_12.png</albedo_map></metal></pbr></material></visual>
+      </link>
+    </model>
+
+    <!--
+      ArUco tags (DICT_4X4_50) that sort_cubes.py reads: the anchors (IDs 0 and 1) fix the frame of
+      reference, so their poses here must match ANCHORS there. Each bin's tag (IDs 10, 11, 12 for red,
+      green, blue) lies 65 mm out from its centre, so the bins can go anywhere in reach. The PNGs:
+      python3 -c "import cv2; d = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50); [cv2.imwrite(f'aruco_{i}.png', cv2.copyMakeBorder(cv2.aruco.generateImageMarker(d, i, 300), 50, 50, 50, 50, cv2.BORDER_CONSTANT, value=255)) for i in (0, 1, 10, 11, 12)]"
+    -->
+    <model name="anchor_0">
+      <static>true</static>
+      <pose>0.05 0.3 0 0 0 0</pose>
+      <link name="link">
+        <!-- visual only: the ArUco tag, 60 mm black square in a one-cell white margin. Turned 90° because gz maps the texture onto a box top a quarter turn round -->
+        <visual name="tag"><pose>0 0 0.0005 0 0 1.5707963</pose>
+          <geometry><box><size>0.08000 0.08000 0.001</size></box></geometry>
+          <material><diffuse>1 1 1 1</diffuse>
+            <pbr><metal><metalness>0</metalness><roughness>1</roughness><albedo_map>markers/aruco_0.png</albedo_map></metal></pbr></material></visual>
+      </link>
+    </model>
+    <model name="anchor_1">
+      <static>true</static>
+      <pose>0.38 -0.3 0 0 0 0</pose>
+      <link name="link">
+        <!-- visual only: the ArUco tag, 60 mm black square in a one-cell white margin. Turned 90° because gz maps the texture onto a box top a quarter turn round -->
+        <visual name="tag"><pose>0 0 0.0005 0 0 1.5707963</pose>
+          <geometry><box><size>0.08000 0.08000 0.001</size></box></geometry>
+          <material><diffuse>1 1 1 1</diffuse>
+            <pbr><metal><metalness>0</metalness><roughness>1</roughness><albedo_map>markers/aruco_1.png</albedo_map></metal></pbr></material></visual>
       </link>
     </model>
 

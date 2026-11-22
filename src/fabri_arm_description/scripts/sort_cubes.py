@@ -5,10 +5,12 @@
     ros2 launch fabri_arm_moveit_config move_group.launch.py
     ros2 run fabri_arm_description sort_cubes.py
 
-The overhead camera finds each cube and its colour, and the colour alone picks the bin. MoveIt
-plans every move around the ground, the bins and the cubes, with the held cube attached to the
-gripper. The node owns move_group's planning scene and clears it first. Exits 0 once the camera
-sees no cube left to sort, and 1 if a cube is out of reach or cubes are left after MAX_CYCLES.
+The overhead camera finds each cube and its colour, and the colour alone picks the bin. ArUco tags
+give the camera's pose (two anchors at measured spots) and each bin's colour and place (one tag
+per bin), so neither is hardcoded. MoveIt plans every move around the ground, the bins and the
+cubes, with the held cube attached to the gripper. The node owns move_group's planning scene and
+clears it first. Exits 0 once the camera sees no cube left to sort, and 1 if a bin is missing or
+out of reach, a cube is out of reach or cubes are left after MAX_CYCLES.
 """
 import math
 import sys
@@ -33,9 +35,18 @@ from shape_msgs.msg import SolidPrimitive
 from trajectory_msgs.msg import JointTrajectoryPoint
 
 CUBE = 0.025  # m, side
-# Bins in worlds/sort.world: open-topped, 60 mm square, 3 mm walls, facing the arm
-BIN_AZIMUTH = {'red': -75, 'green': -50, 'blue': -25}  # deg
-BIN_R, BIN_SIZE, BIN_WALL, BIN_HEIGHT = 0.21, 0.06, 0.003, 0.03
+# Bins in worlds/sort.world: open-topped, 60 mm square, 3 mm walls
+BIN_SIZE, BIN_WALL, BIN_HEIGHT = 0.06, 0.003, 0.03
+# ArUco tags (DICT_4X4_50) lying flat on the table. Sizes are the black square's side. The two
+# anchors are the frame of reference: measured once in base_link, they give the camera's pose, so
+# the camera can sit anywhere above the table. A bin tag's ID says the bin's colour, and the tag
+# lies TAG_OFFSET out from the bin's centre along the tag's x (the marker's right).
+MARKERS = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
+ANCHORS = {0: (0.05, 0.30, 0.0), 1: (0.38, -0.30, 0.0)}  # x, y (m) and yaw (rad) in base_link
+ANCHOR_SIZE, BIN_TAG_SIZE = 0.06, 0.04
+BIN_MARKERS = {10: 'red', 11: 'green', 12: 'blue'}
+TAG_OFFSET = 0.065
+TAG_Z = 0.001  # m, the tags' top face
 ABOVE = 0.08            # m, tcp height for travel: a held cube clears the bin walls
 OPEN, CLOSED = 0.72, 0.0  # gripper_joint, rad
 GRIPPER_LINKS = ['gripper_base_link', 'tcp', 'finger_left_link', 'finger_right_link',
@@ -46,9 +57,6 @@ MAX_CYCLES = 6          # a failed pick is retried on the next cycle, but not fo
 # velocity servo chatter against the cube, which walks it along the jaws (11 mm at 1.5 s per
 # lane-to-bin swing, under 0.5 mm at 4 s, the speed of 0.1).
 SPEED, CARRY_SPEED = 0.3, 0.1
-# Overhead camera in worlds/sort.world: straight down, image up is +x and image right is -y
-CAMERA_XY = (0.12, -0.07)
-CAMERA_Z = 0.8
 # OpenCV hue bands (0-180). Red wraps round 0.
 HUES = {'red': [(0, 10), (170, 180)], 'green': [(45, 75)], 'blue': [(105, 135)]}
 
@@ -94,17 +102,62 @@ def tcp_q(x, y, z):
     return q
 
 
-def detect_cubes(bgr, k):
+def markers(bgr):
+    """Corners (4×2 px, in ArUco order) of each tag in view, by ID."""
+    params = cv2.aruco.DetectorParameters()
+    # Of OpenCV's corner refinements, AprilTag's measured best on small tags: SUBPIX skews 40 mm tags by 2°
+    params.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_APRILTAG
+    corners, ids, _ = cv2.aruco.ArucoDetector(MARKERS, params).detectMarkers(bgr)
+    return {} if ids is None else {int(i): c.reshape(4, 2) for i, c in zip(ids.ravel(), corners)}
+
+
+def tag_corners(x, y, yaw, side):
+    """A flat tag's corners in base_link in ArUco order: top left, top right, bottom right, bottom left.
+
+    The marker's right points along yaw and its top 90° to the left of that.
+    """
+    h, c, s = side / 2, math.cos(yaw), math.sin(yaw)
+    return np.array([(x + c * u - s * v, y + s * u + c * v, TAG_Z) for u, v in ((-h, h), (h, h), (h, -h), (-h, -h))])
+
+
+def camera_pose(bgr, k, d):
+    """The camera as (K, D, R, c), measured from the anchor tags.
+
+    k and d are CameraInfo.k and CameraInfo.d. R turns base_link vectors into the camera frame and c
+    is the camera's centre in base_link (m).
+    """
+    k = np.reshape(np.asarray(k, float), (3, 3))
+    d = np.asarray(d, float) if len(d) else np.zeros(5)
+    seen = markers(bgr)
+    missing = [i for i in ANCHORS if i not in seen]
+    if missing:
+        raise RuntimeError(f'anchor markers {missing} are not in view')
+    ok, rvec, tvec = cv2.solvePnP(np.vstack([tag_corners(*ANCHORS[i], ANCHOR_SIZE) for i in ANCHORS]),
+                                  np.vstack([seen[i] for i in ANCHORS]).astype(float), k, d,
+                                  flags=cv2.SOLVEPNP_SQPNP)
+    if not ok:
+        raise RuntimeError('cannot find the camera pose from the anchor markers')
+    r = cv2.Rodrigues(rvec)[0]
+    return k, d, r, -r.T @ tvec.ravel()
+
+
+def table_points(cam, uv, h):
+    """Where the rays through pixels uv (N×2) meet the plane z = h, as N×2 (m) in base_link."""
+    k, d, r, c = cam
+    n = cv2.undistortPoints(np.asarray(uv, float).reshape(-1, 1, 2), k, d).reshape(-1, 2)
+    rays = np.column_stack([n, np.ones(len(n))]) @ r  # each row is R^T (x_n, y_n, 1)
+    return c[:2] + (h - c[2]) / rays[:, 2:] * rays[:, :2]
+
+
+def detect_cubes(bgr, cam):
     """Cubes the overhead camera sees, as (colour, x, y) of each centre in base_link (m).
 
-    k is CameraInfo.k. Only blobs about the size of a cube's top face count: bins are bigger, and a
-    cube already in its bin lies inside the bin's outline. The arm's blue gripper, seen from above
-    at home, can pass too. Being much closer to the camera, it maps to a point behind the waist
-    axis (about x = -0.1 m), where no cube or bin is, so blobs there are dropped.
+    cam is camera_pose()'s. Only blobs about the size of a cube's top face count: bins are bigger,
+    and a cube already in its bin lies inside the bin's outline. The arm's blue gripper, seen from
+    above at home, can pass too. Being much closer to the camera, it maps to a point behind the
+    waist axis (about x = -0.1 m), where no cube or bin is, so blobs there are dropped.
     """
-    fx, cx, fy, cy = k[0], k[2], k[4], k[5]
-    depth = CAMERA_Z - CUBE                     # to the cube tops
-    area = (CUBE * fx / depth) ** 2             # px, a cube's top face
+    area = (CUBE * cam[0][0, 0] / (cam[3][2] - CUBE)) ** 2  # px, a cube's top face
     hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
     found = []
     for colour, bands in HUES.items():
@@ -114,17 +167,25 @@ def detect_cubes(bgr, k):
         for contour in cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]:
             m = cv2.moments(contour)
             if 0.5 * area <= m['m00'] <= 2 * area:
-                u, v = m['m10'] / m['m00'], m['m01'] / m['m00']
-                x, y = CAMERA_XY[0] - (v - cy) * depth / fy, CAMERA_XY[1] - (u - cx) * depth / fx
+                [(x, y)] = table_points(cam, [(m['m10'] / m['m00'], m['m01'] / m['m00'])], CUBE)
                 # shortcut: anything behind the waist axis is taken to be the arm's own gripper, so a cube
                 # knocked behind the base goes unreported. Mask the gripper's spot in the home image to upgrade.
                 if x > 0:
-                    found.append((colour, x, y))
+                    found.append((colour, float(x), float(y)))
     return found
 
 
-def polar(r, azimuth):
-    return r * math.cos(azimuth), r * math.sin(azimuth)
+def detect_bins(bgr, cam):
+    """Bins found by their tags, as {colour: (x, y, yaw)} of each centre in base_link (m, rad)."""
+    bins = {}
+    for i, corners in markers(bgr).items():
+        if i in BIN_MARKERS:
+            tl, tr, br, bl = table_points(cam, corners, TAG_Z)
+            right = tr - tl + br - bl
+            yaw = math.atan2(right[1], right[0])
+            x, y = (tl + tr + br + bl) / 4
+            bins[BIN_MARKERS[i]] = (float(x - TAG_OFFSET * math.cos(yaw)), float(y - TAG_OFFSET * math.sin(yaw)), yaw)
+    return bins
 
 
 def box(name, primitives):
@@ -140,9 +201,7 @@ def box(name, primitives):
     return obj
 
 
-def bin_walls(colour):
-    a = math.radians(BIN_AZIMUTH[colour])
-    cx, cy = polar(BIN_R, a)
+def bin_walls(colour, cx, cy, a):
     half, inner = (BIN_SIZE - BIN_WALL) / 2, BIN_SIZE - 2 * BIN_WALL
     walls = []
     for dx, dy, sx, sy in [(half, 0, BIN_WALL, BIN_SIZE), (-half, 0, BIN_WALL, BIN_SIZE),
@@ -158,7 +217,7 @@ class Sorter(Node):
         super().__init__('sort_cubes', parameter_overrides=[
             Parameter('use_sim_time', Parameter.Type.BOOL, True)])
         self.bridge = CvBridge()
-        self.image, self.k = None, None
+        self.image, self.k, self.d = None, None, None
         self.create_subscription(Image, 'overhead_camera/image_raw', self.on_image, 1)
         self.create_subscription(CameraInfo, 'overhead_camera/camera_info', self.on_info, 1)
         self.move_group = ActionClient(self, MoveGroup, 'move_action')
@@ -170,7 +229,7 @@ class Sorter(Node):
         self.image = msg
 
     def on_info(self, msg):
-        self.k = list(msg.k)
+        self.k, self.d = list(msg.k), list(msg.d)
 
     def wait(self, future, timeout=120.0):
         rclpy.spin_until_future_complete(self, future, timeout_sec=timeout)
@@ -238,13 +297,13 @@ class Sorter(Node):
         self.apply(world=[CollisionObject(id=n, operation=CollisionObject.REMOVE) for n in names])
 
     def look(self):
-        """Cubes the camera sees now, from an image taken after the arm stopped."""
+        """The camera's view now (BGR), from an image taken after the arm stopped."""
         start, give_up = self.get_clock().now(), time.time() + 30
         while self.k is None or self.image is None or rclpy.time.Time.from_msg(self.image.header.stamp) <= start:
             if time.time() > give_up:
                 raise RuntimeError('no image on overhead_camera/image_raw, is the sort world running?')
             rclpy.spin_once(self, timeout_sec=0.05)
-        return detect_cubes(self.bridge.imgmsg_to_cv2(self.image, 'bgr8'), self.k)
+        return self.bridge.imgmsg_to_cv2(self.image, 'bgr8')
 
     def run(self):
         for client, name in ((self.move_group, 'move_action'), (self.grip, 'gripper_controller')):
@@ -257,15 +316,33 @@ class Sorter(Node):
         self.apply(detach=[''])
         self.remove([''])
         ground = box('ground', [((2.0, 2.0, 0.02), 0, 0, -0.011, 0)])  # top 1 mm below base_link
-        self.apply(world=[ground] + [bin_walls(c) for c in BIN_AZIMUTH])
+        self.apply(world=[ground])
         home = {j: 0.0 for j in LIMITS}
+        self.gripper(OPEN)
+        if not self.move(home):
+            return False
+        # Neither the camera nor the bins move, so one look at home finds both
+        view = self.look()
+        cam = camera_pose(view, self.k, self.d)
+        bins = detect_bins(view, cam)
+        for colour in BIN_MARKERS.values():
+            if colour not in bins:
+                self.get_logger().error(f'no {colour} bin in view')
+                return False
+            x, y, _ = bins[colour]
+            try:
+                tcp_q(x, y, ABOVE)
+            except ValueError as e:
+                self.get_logger().error(f'cannot reach the {colour} bin at ({x:.3f}, {y:.3f}): {e}')
+                return False
+        self.apply(world=[bin_walls(c, *pose) for c, pose in bins.items()])
 
         for cycle in range(MAX_CYCLES):
             self.gripper(OPEN)
             if not self.move(home):
                 return False
             seen, missed = [], []
-            for colour, x, y in self.look():
+            for colour, x, y in detect_cubes(self.look(), cam):
                 try:
                     tcp_q(x, y, CUBE / 2), tcp_q(x, y, ABOVE)
                     seen.append((colour, x, y))
@@ -282,7 +359,7 @@ class Sorter(Node):
                               for n, (_, x, y) in zip(self.cubes, seen)])
 
             (colour, x, y), name = seen[0], self.cubes[0]
-            bx, by = polar(BIN_R, math.radians(BIN_AZIMUTH[colour]))  # the bin is chosen by colour alone
+            bx, by, _ = bins[colour]  # the bin is chosen by colour alone
             self.get_logger().info(f'cycle {cycle + 1}: {colour} cube at ({x:.3f}, {y:.3f}) m '
                                    f'-> {colour} bin at ({bx:.3f}, {by:.3f}) m')
             if not (self.to(x, y, ABOVE) and self.to(x, y, CUBE / 2)):

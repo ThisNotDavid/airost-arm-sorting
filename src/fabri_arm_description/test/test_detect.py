@@ -1,8 +1,9 @@
-"""Check detect_cubes() in scripts/sort_cubes.py on synthetic overhead-camera images.
+"""Check the vision in scripts/sort_cubes.py on synthetic overhead-camera images.
 
 The camera matches worlds/sort.world: 640×480, horizontal FOV 1.0 rad, so f = 320 / tan(0.5)
 = 586.4 px, looking straight down from 0.8 m. A 25 mm cube's top is 0.775 m away, about 19 px
-across, and 100 px in the image is 100 × 0.775 / 586.4 = 0.132 m on the cube-top plane.
+across, and 100 px in the image is 100 × 0.775 / 586.4 = 0.132 m on the cube-top plane. A second
+camera is tilted about 10° and moved, as a real webcam would be, so nothing may assume straight down.
 """
 import math
 import sys
@@ -13,13 +14,38 @@ import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
-from sort_cubes import CAMERA_XY, detect_cubes  # noqa: E402
+from sort_cubes import (ANCHOR_SIZE, ANCHORS, BIN_MARKERS, BIN_TAG_SIZE, CUBE, MARKERS,  # noqa: E402
+                        TAG_OFFSET, camera_pose, detect_bins, detect_cubes, table_points, tag_corners)
 
 F = 320 / math.tan(0.5)
 K = [F, 0.0, 320.0, 0.0, F, 240.0, 0.0, 0.0, 1.0]
+D = [0.0] * 5
+CAMERA_XY, CAMERA_Z = (0.12, -0.07), 0.8  # the overhead camera in worlds/sort.world
 GROUND = (204, 204, 204)  # BGR, the grey ground plane
 RED, GREEN, BLUE = (25, 40, 204), (25, 204, 25), (204, 25, 25)  # BGR, red's hue is about 3 of 180
 RED_WRAPPED = (60, 20, 200)  # hue about 173 of 180, the other side of OpenCV's red wrap
+# Bin centres (x, y, yaw) unlike worlds/sort.world's, so hardcoded bin positions can't pass
+BINS = {'red': (0.22, 0.12, 0.5), 'green': (0.02, -0.24, -1.4), 'blue': (0.30, -0.12, -2.6)}
+
+
+def camera(c, target):
+    """(K, D, R, c) of a camera at c looking at target, image up towards +x like the world's camera."""
+    c = np.array(c, float)
+    z = (np.array(target, float) - c) / np.linalg.norm(np.array(target, float) - c)
+    x = np.cross(z, (1.0, 0.0, 0.0))
+    x /= np.linalg.norm(x)
+    return np.reshape(K, (3, 3)), np.array(D), np.array([x, np.cross(z, x), z]), c
+
+
+STRAIGHT = camera((*CAMERA_XY, CAMERA_Z), (*CAMERA_XY, 0.0))
+TILTED = camera((0.22, 0.01, 0.78), (0.12, -0.07, 0.0))
+CAMERAS = pytest.mark.parametrize('cam', [STRAIGHT, TILTED], ids=['straight', 'tilted'])
+
+
+def project(cam, points):
+    k, d, r, c = cam
+    uv, _ = cv2.projectPoints(np.asarray(points, float), cv2.Rodrigues(r)[0], -r @ c, k, d)
+    return uv.reshape(-1, 2)
 
 
 def image(*squares):
@@ -35,25 +61,91 @@ def cube(u, v, bgr):
     return (u, v, 19, bgr)
 
 
+def paste_tag(img, cam, marker_id, x, y, yaw, side):
+    """Draw a flat tag on the table as cam sees it: the marker, side m across, in a one-cell white margin."""
+    px, pad = 30, 5  # 6 cells of 5 px, close to its size in the image, so the warp hardly aliases
+    tex = cv2.copyMakeBorder(cv2.aruco.generateImageMarker(MARKERS, marker_id, px), pad, pad, pad, pad,
+                             cv2.BORDER_CONSTANT, value=255)
+    n = px + 2 * pad
+    edges = np.float32([(0, 0), (n, 0), (n, n), (0, n)]) - 0.5  # pixel centres are at integers
+    h = cv2.getPerspectiveTransform(edges, project(cam, tag_corners(x, y, yaw, side * n / px)).astype(np.float32))
+    size = img.shape[1::-1]
+    mask = cv2.warpPerspective(np.full((n, n), 255, np.uint8), h, size) > 0
+    img[mask] = cv2.warpPerspective(cv2.cvtColor(tex, cv2.COLOR_GRAY2BGR), h, size)[mask]
+
+
+def tags_image(cam, bins, anchors=ANCHORS):
+    """Grey table with the anchor tags and the tags of bins {colour: (x, y, yaw) of its centre}."""
+    img = image()
+    for i in anchors:
+        paste_tag(img, cam, i, *ANCHORS[i], ANCHOR_SIZE)
+    ids = {colour: i for i, colour in BIN_MARKERS.items()}
+    for colour, (x, y, yaw) in bins.items():
+        paste_tag(img, cam, ids[colour], x + TAG_OFFSET * math.cos(yaw), y + TAG_OFFSET * math.sin(yaw), yaw,
+                  BIN_TAG_SIZE)
+    return img
+
+
+@CAMERAS
+def test_camera_pose_maps_the_table(cam):
+    # Checked on the table, not as the camera's centre: seen nearly face-on, a tilt and a sideways
+    # shift of the camera trade off (0.3° for 4 mm), and that changes no point on the table.
+    est = camera_pose(tags_image(cam, {}), K, D)
+    grid = np.array([(x, y, CUBE) for x in np.linspace(0.05, 0.3, 6) for y in np.linspace(-0.3, 0.2, 6)])
+    assert table_points(est, project(cam, grid), CUBE) == pytest.approx(grid[:, :2], abs=0.002)
+
+
+def test_camera_pose_needs_both_anchors():
+    with pytest.raises(RuntimeError, match='anchor'):
+        camera_pose(tags_image(STRAIGHT, {}, anchors=list(ANCHORS)[:1]), K, D)
+
+
+@CAMERAS
+def test_finds_bins_where_they_are(cam):
+    img = tags_image(cam, BINS)
+    found = detect_bins(img, camera_pose(img, K, D))
+    assert found.keys() == BINS.keys()
+    for colour, (x, y, yaw) in BINS.items():
+        fx, fy, fyaw = found[colour]
+        assert (fx, fy) == pytest.approx((x, y), abs=0.002), colour
+        assert math.degrees(abs(math.remainder(fyaw - yaw, math.tau))) < 1, colour
+
+
+def test_a_bin_without_its_tag_is_not_found():
+    two = {c: BINS[c] for c in ('red', 'blue')}
+    img = tags_image(STRAIGHT, two)
+    assert detect_bins(img, camera_pose(img, K, D)).keys() == two.keys()
+
+
+def test_tags_are_not_cubes():
+    assert detect_cubes(tags_image(STRAIGHT, BINS), STRAIGHT) == []
+
+
+def test_cube_under_a_tilted_camera():
+    [(u, v)] = project(TILTED, [(0.15, 0.05, CUBE)])
+    [(_, x, y)] = detect_cubes(image(cube(round(u), round(v), RED)), TILTED)
+    assert (x, y) == pytest.approx((0.15, 0.05), abs=0.002)
+
+
 def test_finds_each_colour():
-    found = detect_cubes(image(cube(200, 150, RED), cube(400, 300, GREEN), cube(500, 100, BLUE)), K)
+    found = detect_cubes(image(cube(200, 150, RED), cube(400, 300, GREEN), cube(500, 100, BLUE)), STRAIGHT)
     assert sorted(c for c, _, _ in found) == ['blue', 'green', 'red']
 
 
 def test_red_on_both_sides_of_the_hue_wrap():
-    found = detect_cubes(image(cube(200, 150, RED), cube(400, 300, RED_WRAPPED)), K)
+    found = detect_cubes(image(cube(200, 150, RED), cube(400, 300, RED_WRAPPED)), STRAIGHT)
     assert [c for c, _, _ in found] == ['red', 'red']
 
 
 def test_cube_at_the_principal_point_is_under_the_camera():
-    [(_, x, y)] = detect_cubes(image(cube(320, 240, GREEN)), K)
+    [(_, x, y)] = detect_cubes(image(cube(320, 240, GREEN)), STRAIGHT)
     assert (x, y) == pytest.approx(CAMERA_XY, abs=0.001)
 
 
 def test_image_right_is_world_minus_y_and_image_up_is_world_plus_x():
-    [(_, x, y)] = detect_cubes(image(cube(420, 240, BLUE)), K)
+    [(_, x, y)] = detect_cubes(image(cube(420, 240, BLUE)), STRAIGHT)
     assert (x - CAMERA_XY[0], y - CAMERA_XY[1]) == pytest.approx((0.0, -0.132), abs=0.002)
-    [(_, x, y)] = detect_cubes(image(cube(320, 140, BLUE)), K)
+    [(_, x, y)] = detect_cubes(image(cube(320, 140, BLUE)), STRAIGHT)
     assert (x - CAMERA_XY[0], y - CAMERA_XY[1]) == pytest.approx((0.132, 0.0), abs=0.002)
 
 
@@ -61,13 +153,13 @@ def test_ignores_bins_sorted_cubes_and_large_blobs():
     img = image((200, 200, 46, RED), (200, 200, 40, GROUND),  # a red bin seen from above: walls only
                 cube(200, 200, RED),                          # a red cube already in it
                 (450, 300, 60, BLUE))                         # something big and blue (the arm)
-    assert detect_cubes(img, K) == []
+    assert detect_cubes(img, STRAIGHT) == []
 
 
 def test_blob_behind_the_waist_axis_is_the_arms_gripper():
     # At home the blue gripper is far above the base, so it projects behind it: v = 400 is x = -0.09 m
-    assert detect_cubes(image(cube(320, 400, BLUE)), K) == []
+    assert detect_cubes(image(cube(320, 400, BLUE)), STRAIGHT) == []
 
 
 def test_empty_image():
-    assert detect_cubes(image(), K) == []
+    assert detect_cubes(image(), STRAIGHT) == []
