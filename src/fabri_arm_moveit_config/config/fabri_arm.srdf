@@ -1,0 +1,85 @@
+<?xml version="1.0"?>
+<!-- Semantic description for MoveIt. The disabled collision pairs below the end effector come from
+     collisions_updater: ros2 run moveit_setup_assistant collisions_updater (see README). -->
+<robot name="fabri_arm">
+  <group name="arm">
+    <chain base_link="base_link" tip_link="tcp"/>
+  </group>
+  <group name="gripper">
+    <joint name="gripper_joint"/>
+    <joint name="finger_right_joint"/>
+    <joint name="finger_left_rocker_joint"/>
+    <joint name="finger_left_jaw_joint"/>
+    <joint name="finger_right_rocker_joint"/>
+    <joint name="finger_right_jaw_joint"/>
+  </group>
+
+  <group_state name="home" group="arm">
+    <joint name="waist_joint" value="0"/>
+    <joint name="shoulder_joint" value="0"/>
+    <joint name="elbow_joint" value="0"/>
+    <joint name="wrist_roll_joint" value="0"/>
+    <joint name="wrist_pitch_joint" value="0"/>
+  </group_state>
+  <group_state name="open" group="gripper">
+    <joint name="gripper_joint" value="0.72"/>
+  </group_state>
+  <group_state name="closed" group="gripper">
+    <joint name="gripper_joint" value="0"/>
+  </group_state>
+
+  <end_effector name="gripper" parent_link="gripper_base_link" group="gripper" parent_group="arm"/>
+
+  <!-- Pinned together at D in the real 4-bar, which the mimic joints only approximate -->
+  <disable_collisions link1="finger_left_jaw_link" link2="finger_left_rocker_link" reason="Adjacent"/>
+  <disable_collisions link1="finger_right_jaw_link" link2="finger_right_rocker_link" reason="Adjacent"/>
+  <!-- Union of runs with the mesh and the box collision shapes -->
+  <disable_collisions link1="base_link" link2="forearm_link" reason="Never"/>
+  <disable_collisions link1="base_link" link2="upper_arm_link" reason="Never"/>
+  <disable_collisions link1="base_link" link2="waist_link" reason="Adjacent"/>
+  <disable_collisions link1="finger_left_jaw_link" link2="finger_left_link" reason="Adjacent"/>
+  <disable_collisions link1="finger_left_jaw_link" link2="finger_right_jaw_link" reason="Default"/>
+  <disable_collisions link1="finger_left_jaw_link" link2="finger_right_link" reason="Never"/>
+  <disable_collisions link1="finger_left_jaw_link" link2="finger_right_rocker_link" reason="Never"/>
+  <disable_collisions link1="finger_left_jaw_link" link2="forearm_link" reason="Never"/>
+  <disable_collisions link1="finger_left_jaw_link" link2="gripper_base_link" reason="Never"/>
+  <disable_collisions link1="finger_left_jaw_link" link2="upper_arm_link" reason="Never"/>
+  <disable_collisions link1="finger_left_jaw_link" link2="wrist_link" reason="Never"/>
+  <disable_collisions link1="finger_left_link" link2="finger_left_rocker_link" reason="Default"/>
+  <disable_collisions link1="finger_left_link" link2="finger_right_jaw_link" reason="Never"/>
+  <disable_collisions link1="finger_left_link" link2="finger_right_link" reason="Default"/>
+  <disable_collisions link1="finger_left_link" link2="finger_right_rocker_link" reason="Default"/>
+  <disable_collisions link1="finger_left_link" link2="forearm_link" reason="Never"/>
+  <disable_collisions link1="finger_left_link" link2="gripper_base_link" reason="Adjacent"/>
+  <disable_collisions link1="finger_left_link" link2="upper_arm_link" reason="Never"/>
+  <disable_collisions link1="finger_left_link" link2="wrist_link" reason="Never"/>
+  <disable_collisions link1="finger_left_rocker_link" link2="finger_right_jaw_link" reason="Never"/>
+  <disable_collisions link1="finger_left_rocker_link" link2="finger_right_link" reason="Default"/>
+  <disable_collisions link1="finger_left_rocker_link" link2="finger_right_rocker_link" reason="Default"/>
+  <disable_collisions link1="finger_left_rocker_link" link2="forearm_link" reason="Never"/>
+  <disable_collisions link1="finger_left_rocker_link" link2="gripper_base_link" reason="Adjacent"/>
+  <disable_collisions link1="finger_left_rocker_link" link2="upper_arm_link" reason="Never"/>
+  <disable_collisions link1="finger_left_rocker_link" link2="wrist_link" reason="Never"/>
+  <disable_collisions link1="finger_right_jaw_link" link2="finger_right_link" reason="Adjacent"/>
+  <disable_collisions link1="finger_right_jaw_link" link2="forearm_link" reason="Never"/>
+  <disable_collisions link1="finger_right_jaw_link" link2="gripper_base_link" reason="Never"/>
+  <disable_collisions link1="finger_right_jaw_link" link2="upper_arm_link" reason="Never"/>
+  <disable_collisions link1="finger_right_jaw_link" link2="wrist_link" reason="Never"/>
+  <disable_collisions link1="finger_right_link" link2="finger_right_rocker_link" reason="Default"/>
+  <disable_collisions link1="finger_right_link" link2="forearm_link" reason="Never"/>
+  <disable_collisions link1="finger_right_link" link2="gripper_base_link" reason="Adjacent"/>
+  <disable_collisions link1="finger_right_link" link2="upper_arm_link" reason="Never"/>
+  <disable_collisions link1="finger_right_link" link2="wrist_link" reason="Never"/>
+  <disable_collisions link1="finger_right_rocker_link" link2="forearm_link" reason="Never"/>
+  <disable_collisions link1="finger_right_rocker_link" link2="gripper_base_link" reason="Adjacent"/>
+  <disable_collisions link1="finger_right_rocker_link" link2="upper_arm_link" reason="Never"/>
+  <disable_collisions link1="finger_right_rocker_link" link2="wrist_link" reason="Never"/>
+  <disable_collisions link1="forearm_link" link2="gripper_base_link" reason="Never"/>
+  <disable_collisions link1="forearm_link" link2="upper_arm_link" reason="Adjacent"/>
+  <disable_collisions link1="forearm_link" link2="waist_link" reason="Never"/>
+  <disable_collisions link1="forearm_link" link2="wrist_link" reason="Adjacent"/>
+  <disable_collisions link1="gripper_base_link" link2="upper_arm_link" reason="Never"/>
+  <disable_collisions link1="gripper_base_link" link2="wrist_link" reason="Adjacent"/>
+  <disable_collisions link1="upper_arm_link" link2="waist_link" reason="Adjacent"/>
+  <disable_collisions link1="upper_arm_link" link2="wrist_link" reason="Never"/>
+</robot>

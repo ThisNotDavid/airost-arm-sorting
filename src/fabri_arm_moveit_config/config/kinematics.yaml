@@ -1,0 +1,7 @@
+# Only for dragging the goal marker in RViz. With 5 joints the arm can't reach most 6-D poses,
+# so KDL solves for position only. sort_cubes.py sends joint goals from its own analytic IK.
+arm:
+  kinematics_solver: kdl_kinematics_plugin/KDLKinematicsPlugin
+  kinematics_solver_search_resolution: 0.005
+  kinematics_solver_timeout: 0.05
+  position_only_ik: true

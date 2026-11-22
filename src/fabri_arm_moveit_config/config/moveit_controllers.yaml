@@ -1,0 +1,18 @@
+# The controllers in fabri_arm_description/config/controllers.yaml. Both are trajectory controllers.
+moveit_controller_manager: moveit_simple_controller_manager/MoveItSimpleControllerManager
+
+moveit_simple_controller_manager:
+  controller_names: [arm_controller, gripper_controller]
+  arm_controller:
+    type: FollowJointTrajectory
+    action_ns: follow_joint_trajectory
+    default: true
+    joints: [waist_joint, shoulder_joint, elbow_joint, wrist_roll_joint, wrist_pitch_joint]
+  gripper_controller:
+    type: FollowJointTrajectory
+    action_ns: follow_joint_trajectory
+    default: true
+    joints: [gripper_joint]
+
+trajectory_execution:
+  allowed_start_tolerance: 0.05  # rad. The servo PIDs settle within about 0.5°, and a held cube stops the gripper short.
