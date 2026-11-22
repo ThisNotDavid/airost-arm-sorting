@@ -157,7 +157,9 @@ The arm in Gazebo Classic with the test cube:
 - Wrote `sort_check.py`, which shuffles the cubes into a random order, runs the sorter and checks with Gazebo's ground truth that every cube is in its own bin.
 - Did the brief's optional extra: the bins are found from ArUco tags instead of fixed positions. Each bin has a tag beside it, whose ID gives the bin's colour and whose corners give its position. Two more tags at measured spots give the camera's pose, so the same code will work with a real webcam mounted anywhere above the table. That is the first step towards running the sort on the real arm.
 - `sort_check.py` now also moves the bins into a different colour order before sorting, so a sorter with hardcoded bin positions would fail it.
-- Wrote the code test-first: the IK, the cube and tag detection (on synthetic images) and the end-to-end check were each written and seen failing before the code that passes them.
+- Worked on the grip. Working out the gripper's geometry from the URDF showed that its 4-bar pulls the jaws back as they open, so gripping at the cube's centre holds only the cube's top 15 mm (60 %). I tried gripping 6 mm lower (84 % of the cube) and letting go just above the bin walls (a 29 mm fall instead of 67 mm). Neither made a difference: in 10 alternating runs each, the lift test passed 9 times gripping low and 8 times at the centre, and the cubes landed no closer to the bin centres. So both came out again.
+- The sorter now checks from the gripper's angle that the jaws closed on a cube and still hold it before letting go, and looks again when a jaw lands on the corner of a turned cube. In one test run a cube dropped mid-carry, the sorter reported it, and it picked and sorted the cube on the next cycle. `sort_check.py` now turns the cubes 0°, 25° and 45° from square.
+- Wrote the code test-first: the IK, the cube and tag detection (on synthetic images), the grip geometry and the end-to-end check were each written and seen failing before the code that passes them.
 
 </td>
 </tr>
@@ -171,7 +173,8 @@ The arm in Gazebo Classic with the test cube:
 - [7c4b656](https://github.com/ThisNotDavid/airost-arm-sorting/commit/7c4b656): the MoveIt config for the arm
 - [748ea4c](https://github.com/ThisNotDavid/airost-arm-sorting/commit/748ea4c): sorting the cubes by detected colour
 - [6bff794](https://github.com/ThisNotDavid/airost-arm-sorting/commit/6bff794): finding the bins and the camera pose from ArUco tags
-- Tests: `sim_check.py` passes all 20 checks. `sort_check.py` passes 11/11 for three different cube orders, each with the bins moved too, about 2 minutes each, with the cubes within 14 mm of the bin centres. `colcon test` passes 36/36.
+- [3de1ed3](https://github.com/ThisNotDavid/airost-arm-sorting/commit/3de1ed3): checking the grasp and testing turned cubes
+- Tests: `colcon test` passes 40/40. `sim_check.py` passes all 20 checks in most runs, but its cube lift is flaky (9 runs in 10). Before turned cubes, `sort_check.py` passed 11/11 for three different cube orders, each with the bins moved too, about 2 minutes each, with the cubes within 15 mm of the bin centres. With the cubes turned 0°, 25° and 45°, it passed 11/11 for seeds 4 and 1. Seed 5 failed twice: once a cube flew out of the jaws mid-swing and landed against a bin wall, where the gripper can't reach down beside it.
 - In Gazebo the tags put the bins within 1.2 mm and 0.2° of where they really are, and the cubes within 1.7 mm.
 
 The overhead camera at home. `detect_cubes()` finds all three cubes and their positions:
@@ -205,7 +208,9 @@ RViz during a carry. The held cube (purple) is attached to the gripper, and Move
 - **Solved:** RViz flickered on my laptop. Measuring showed RViz's 3D view resizing back and forth about 900 times a second, because GNOME's text scaling (1.12) gave Qt a fractional scale factor. The container now sets `QT_ENABLE_HIGHDPI_SCALING=0`.
 - **Solved:** the first camera pose from the tags was nonsense. Gazebo maps a texture onto a box a quarter turn round, so every tag's corners came out one place off. The tag visuals are now turned 90°. Gazebo's default material also rendered the tags' white margin grey, so they use a matte one.
 - **Solved:** OpenCV's sub-pixel corner refinement skewed the small bin tags by 2°, which is 2.5 mm at the bin's centre. I measured each refinement method on synthetic images with known answers, and the AprilTag method was best (0.2°).
-- **Open:** `sim_check.py`'s cube lift is close to its limit. The held cube tilted 4.4° (the check allows 5°), and 6.4° when two other simulations ran at the same time.
+- **Open:** `sim_check.py`'s cube lift fails about 1 run in 10, whether the jaws grip the cube low or at its centre. In a failed run the cube tilts up to 25° or slides down the jaws. My first 3 runs failed 2 times, which looked like a problem that gripping lower then fixed. Running 10 of each, alternating, showed that was chance.
+- **Partly solved:** a jaw that came down on the corner of a 45° cube stopped the arm, and the sorter then gave up, because MoveIt won't plan a move that starts inside an object. The sorter now removes that cube from MoveIt's scene and looks again. But the knock can push the cube out of reach (it did in 1 of the final 3 runs). The open jaws clear a 45° cube by only 0.85 mm a side, and a 5-axis arm can't turn its gripper to match the cube.
+- **Open:** a held cube can rotate in the jaws during a carry (up to 49°, even at a third of normal speed) and roll up to 15 mm when it lands, close to the bin's 14.5 mm margin. Once a cube flew out of the jaws mid-swing. Logging every pose during a sort showed that the carry causes this, not the fall. Ruled out by measurement: the copied finger and jaws don't give way (they stay within 0.06° of their targets), the servo squeezes at its full torque, and the cube's contact stiffness makes no difference. Gripping more gently and damping the finger both made it worse. A lead to follow: the jaws meet the cube 2° off square, because the gripper sits 4.5 mm to the side of the arm's plane.
 - **Open:** to tell the mentor that the project now runs ROS 2 Lyrical on Ubuntu 26.04 (in Docker), not the brief's Ubuntu 22.04, because Gazebo Classic is end of life.
 
 </td>
@@ -224,6 +229,10 @@ RViz during a carry. The held cube (purple) is attached to the gripper, and Move
 - ArUco tags: detecting them, finding the camera's pose from known points with `solvePnP`, and casting a pixel's ray onto the table plane.
 - Why one small tag seen face-on can't pin down the camera's tilt: a small tilt and a sideways shift look almost the same, so I used two tags far apart. Points on the table still come out right even when the camera's own position is 13 mm off.
 - Why ArUco and not QR at this camera's resolution, and checking a detector for bias on synthetic images with known answers.
+- How a 4-bar's coupler moves: the jaw stays parallel but rides the crank's arc, so it retracts 7 mm by the time it closes on a cube.
+- Measuring before fixing: my first placement fix assumed the fall scattered the cubes. A pose log showed the cube was rotating in the jaws during the carry instead.
+- A noisy simulation needs enough runs: 3 runs suggested gripping lower turned 1 pass into 7 out of 7, but 10 alternating runs of each gave 8 against 9.
+- Reading the source to understand a number: `gz_ros2_control` reports the torque transmitted through a joint as its effort, not the commanded torque.
 
 </td>
 </tr>

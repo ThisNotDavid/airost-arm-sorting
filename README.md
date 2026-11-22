@@ -144,7 +144,7 @@ Gazebo (Jetty, DART physics) opens with the arm at its home pose. Every joint is
 - It holds the worst gravity loads (arm level forward uses 59 % of the shoulder servo).
 - It reaches the firmware's IK targets with the gripper pointing down.
 - It opens and closes the gripper with the jaws upright.
-- It picks a 25 mm cube off the ground and holds it 6 cm up, nearly flat (at most 4.4° of tilt across runs, the check allows 5°).
+- It picks a 25 mm cube off the ground, gripped the way `sort_cubes.py` grips, and holds it 6 cm up, nearly flat (the check allows 5° of tilt). This check is flaky: it passes about 9 runs in 10, and in a failed run the cube tilts up to 25° or slides down the jaws.
 
 ### Sort the cubes
 
@@ -162,9 +162,9 @@ The sort world has a red, a green and a blue 25 mm cube on a loading lane, an op
 1. It goes home and takes an image. The first image also gives the camera's pose and the bins. OpenCV thresholds each colour in HSV and keeps blobs the size of a cube's top face, which drops the bins and any cube already in one.
 2. Each blob's centre, cast onto the table through the measured camera pose, gives the cube's position to within about 2 mm. The bins come out within about 1 mm.
 3. An analytic IK, the firmware's triangle on the real CAD geometry, turns each point into joint angles with the gripper pointing down. MoveIt plans each move around the ground, the bins and the cubes.
-4. The arm picks the cube, with the held cube attached to the gripper in MoveIt so it clears the bin walls, and drops it in the bin of the **detected** colour. Nothing in the code says which cube goes where.
+4. The arm picks the cube, with the held cube attached to the gripper in MoveIt so it clears the bin walls, and drops it in the bin of the **detected** colour. Nothing in the code says which cube goes where. The gripper's angle after closing shows whether the jaws stopped on a cube, and if they didn't, or the cube drops on the way, the arm looks again.
 
-`ros2 run fabri_arm_description sort_check.py [seed]`, with the first two shells running, tests the whole thing. It shuffles the cubes into a random order on the lane, moves the bins into a different colour order from the world's (so hardcoded bin positions would fail), leaves in MoveIt what a crashed run would (a cube still on the gripper), runs `sort_cubes.py`, then uses Gazebo's ground truth to check that every cube landed inside the bin of its colour. Last, it puts one cube out of reach and checks that `sort_cubes.py` fails instead of reporting nothing left to sort (11 checks, about 2 minutes). Add `gui:=false` and `rviz:=false` to run it headless. The camera still renders, through the GPU.
+`ros2 run fabri_arm_description sort_check.py [seed]`, with the first two shells running, tests the whole thing. It shuffles the cubes into a random order on the lane, turned 0°, 25° and 45° from square (the 5-axis arm can't turn its gripper to match, and a 45° cube is 35.4 mm across against the jaws' 37.1 mm), moves the bins into a different colour order from the world's (so hardcoded bin positions would fail), leaves in MoveIt what a crashed run would (a cube still on the gripper), runs `sort_cubes.py`, then uses Gazebo's ground truth to check that every cube landed inside the bin of its colour. Some seeds fail on a real limit: the open jaws clear a 45° cube by only 0.85 mm a side, so a jaw can land on its corner and knock the cube, sometimes out of reach. Last, it puts one cube out of reach and checks that `sort_cubes.py` fails instead of reporting nothing left to sort (11 checks, about 2 minutes). Add `gui:=false` and `rviz:=false` to run it headless. The camera still renders, through the GPU.
 
 ## Weekly progress
 
