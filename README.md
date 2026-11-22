@@ -102,6 +102,7 @@ Following the brief's recommended steps:
 2. **Done:** teleoperate the joints. This project's arm runs in RViz with a slider per joint, and in Gazebo with servo-like controllers.
 3. **Done:** command the arm to XYZ coordinates through MoveIt, first the Panda (`panda_move_to_xyz`), then this arm (`fabri_arm_moveit_config`). With 5 joints the arm can't reach arbitrary 6-D poses. An analytic IK on the real CAD geometry turns each XYZ point into a top-down joint goal, and MoveIt plans it.
 4. **Done:** colour-sorted pick and place. An overhead camera finds the cubes, and each cube's colour picks its bin. See [Sort the cubes](#sort-the-cubes).
+5. **Done (optional extra):** the bins are found from ArUco tags, not fixed positions, and the camera's pose from two more tags. The same vision then works with a real webcam mounted anywhere above the table.
 
 ## Usage
 
@@ -143,7 +144,7 @@ Gazebo (Jetty, DART physics) opens with the arm at its home pose. Every joint is
 - It holds the worst gravity loads (arm level forward uses 59 % of the shoulder servo).
 - It reaches the firmware's IK targets with the gripper pointing down.
 - It opens and closes the gripper with the jaws upright.
-- It picks a 25 mm cube off the ground and holds it 6 cm up, nearly flat (at most 3.5° of tilt across runs, the check allows 5°).
+- It picks a 25 mm cube off the ground and holds it 6 cm up, nearly flat (at most 4.4° of tilt across runs, the check allows 5°).
 
 ### Sort the cubes
 
@@ -155,13 +156,15 @@ ros2 launch fabri_arm_moveit_config move_group.launch.py      # MoveIt, and RViz
 ros2 run fabri_arm_description sort_cubes.py
 ```
 
-The sort world has a red, a green and a blue 25 mm cube on a loading lane, and an open-topped bin of each colour. A camera 0.8 m up looks straight down. `sort_cubes.py` repeats until the camera sees no cube left, and exits with an error naming any cube it can't reach:
-1. It goes home and takes an image. OpenCV thresholds each colour in HSV and keeps blobs the size of a cube's top face, which drops the bins and any cube already in one.
-2. The blob's centre, through the camera's pinhole model, gives the cube's position to within about 1 mm.
+The sort world has a red, a green and a blue 25 mm cube on a loading lane, an open-topped bin of each colour, and a camera 0.8 m up. ArUco tags lie flat on the table. Each bin has one beside it, whose ID gives the bin's colour (10 red, 11 green, 12 blue) and whose corners give its position and heading. Two anchor tags (0 and 1) lie at measured spots, and their 8 corners give the camera's pose through `solvePnP`. Neither the bins nor the camera has a hardcoded position, so a real webcam doesn't have to be mounted exactly. ArUco rather than QR because of the resolution: from 0.8 m a pixel is about 1.3 mm, so a 40 mm QR code gets 1.4 px per module and can't be read, while a 4×4 ArUco tag gets 5 px per cell.
+
+`sort_cubes.py` exits with an error if a bin is missing or out of reach. It then repeats until the camera sees no cube left, and exits with an error naming any cube it can't reach:
+1. It goes home and takes an image. The first image also gives the camera's pose and the bins. OpenCV thresholds each colour in HSV and keeps blobs the size of a cube's top face, which drops the bins and any cube already in one.
+2. Each blob's centre, cast onto the table through the measured camera pose, gives the cube's position to within about 2 mm. The bins come out within about 1 mm.
 3. An analytic IK, the firmware's triangle on the real CAD geometry, turns each point into joint angles with the gripper pointing down. MoveIt plans each move around the ground, the bins and the cubes.
 4. The arm picks the cube, with the held cube attached to the gripper in MoveIt so it clears the bin walls, and drops it in the bin of the **detected** colour. Nothing in the code says which cube goes where.
 
-`ros2 run fabri_arm_description sort_check.py [seed]`, with the first two shells running, tests the whole thing. It shuffles the cubes into a random order on the lane, leaves in MoveIt what a crashed run would (a cube still on the gripper), runs `sort_cubes.py`, then uses Gazebo's ground truth to check that every cube landed inside the bin of its colour. Last, it puts one cube out of reach and checks that `sort_cubes.py` fails instead of reporting nothing left to sort (10 checks, about 2 minutes). Add `gui:=false` and `rviz:=false` to run it headless. The camera still renders, through the GPU.
+`ros2 run fabri_arm_description sort_check.py [seed]`, with the first two shells running, tests the whole thing. It shuffles the cubes into a random order on the lane, moves the bins into a different colour order from the world's (so hardcoded bin positions would fail), leaves in MoveIt what a crashed run would (a cube still on the gripper), runs `sort_cubes.py`, then uses Gazebo's ground truth to check that every cube landed inside the bin of its colour. Last, it puts one cube out of reach and checks that `sort_cubes.py` fails instead of reporting nothing left to sort (11 checks, about 2 minutes). Add `gui:=false` and `rviz:=false` to run it headless. The camera still renders, through the GPU.
 
 ## Weekly progress
 

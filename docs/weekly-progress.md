@@ -155,7 +155,9 @@ The arm in Gazebo Classic with the test cube:
 - Built the test environment: a red, a green and a blue cube on a loading lane, three bins of matching colours, and an overhead camera.
 - Wrote `sort_cubes.py`. OpenCV finds each cube and its colour, the colour picks the bin (there is no cube-to-bin mapping in the code), and MoveIt plans each move around the bins with the held cube attached to the gripper.
 - Wrote `sort_check.py`, which shuffles the cubes into a random order, runs the sorter and checks with Gazebo's ground truth that every cube is in its own bin.
-- Wrote the code test-first: the IK, the detection (on synthetic images) and the end-to-end check were each written and seen failing before the code that passes them.
+- Did the brief's optional extra: the bins are found from ArUco tags instead of fixed positions. Each bin has a tag beside it, whose ID gives the bin's colour and whose corners give its position. Two more tags at measured spots give the camera's pose, so the same code will work with a real webcam mounted anywhere above the table. That is the first step towards running the sort on the real arm.
+- `sort_check.py` now also moves the bins into a different colour order before sorting, so a sorter with hardcoded bin positions would fail it.
+- Wrote the code test-first: the IK, the cube and tag detection (on synthetic images) and the end-to-end check were each written and seen failing before the code that passes them.
 
 </td>
 </tr>
@@ -168,11 +170,17 @@ The arm in Gazebo Classic with the test cube:
 - [924710b](https://github.com/ThisNotDavid/airost-arm-sorting/commit/924710b): the move to ROS 2 Lyrical and Gazebo Jetty
 - [7c4b656](https://github.com/ThisNotDavid/airost-arm-sorting/commit/7c4b656): the MoveIt config for the arm
 - [748ea4c](https://github.com/ThisNotDavid/airost-arm-sorting/commit/748ea4c): sorting the cubes by detected colour
-- Tests: `sim_check.py` passes all 20 checks. `sort_check.py` passes 10/10 for three different cube orders, about 2 minutes each, with the cubes within 14 mm of the bin centres. `colcon test` passes 28/28.
+- [6bff794](https://github.com/ThisNotDavid/airost-arm-sorting/commit/6bff794): finding the bins and the camera pose from ArUco tags
+- Tests: `sim_check.py` passes all 20 checks. `sort_check.py` passes 11/11 for three different cube orders, each with the bins moved too, about 2 minutes each, with the cubes within 14 mm of the bin centres. `colcon test` passes 36/36.
+- In Gazebo the tags put the bins within 1.2 mm and 0.2° of where they really are, and the cubes within 1.7 mm.
 
 The overhead camera at home. `detect_cubes()` finds all three cubes and their positions:
 
 ![The overhead camera image with each detected cube boxed and labelled with its colour and position](images/week3-overhead-detection.png)
+
+The same camera with the bins moved out of the world's colour order. `camera_pose()` finds the camera from the two anchor tags, and `detect_bins()` finds each bin from its tag:
+
+![The overhead camera image with the five ArUco tags outlined, each bin's detected centre crossed and labelled with its colour, tag ID and position, and the cubes boxed](images/week3-aruco-detection.png)
 
 Gazebo after `sort_cubes.py` has finished: each cube is in the bin of its colour.
 
@@ -195,6 +203,9 @@ RViz during a carry. The held cube (purple) is attached to the gripper, and Move
 - **Worked around:** the second finger copies the first through a very stiff mimic servo. During fast arm moves the two fight, and the vibration walked a held cube along the jaws (11 mm in one fast swing, and once it dropped the blue cube beside its bin). The sorter now carries cubes at a third of its normal speed, and the cube moves under 0.5 mm over 8 swings. A separate servo per finger stopped the vibration, but the fingers then closed unevenly and tipped the cube, so I didn't keep it.
 - **Solved:** a code review found two holes. The sorter reported success while a cube lay out of reach, and a run that crashed mid-carry left a phantom cube on the gripper in MoveIt, which blocked every later grasp. Both are fixed and covered by `sort_check.py`.
 - **Solved:** RViz flickered on my laptop. Measuring showed RViz's 3D view resizing back and forth about 900 times a second, because GNOME's text scaling (1.12) gave Qt a fractional scale factor. The container now sets `QT_ENABLE_HIGHDPI_SCALING=0`.
+- **Solved:** the first camera pose from the tags was nonsense. Gazebo maps a texture onto a box a quarter turn round, so every tag's corners came out one place off. The tag visuals are now turned 90°. Gazebo's default material also rendered the tags' white margin grey, so they use a matte one.
+- **Solved:** OpenCV's sub-pixel corner refinement skewed the small bin tags by 2°, which is 2.5 mm at the bin's centre. I measured each refinement method on synthetic images with known answers, and the AprilTag method was best (0.2°).
+- **Open:** `sim_check.py`'s cube lift is close to its limit. The held cube tilted 4.4° (the check allows 5°), and 6.4° when two other simulations ran at the same time.
 - **Open:** to tell the mentor that the project now runs ROS 2 Lyrical on Ubuntu 26.04 (in Docker), not the brief's Ubuntu 22.04, because Gazebo Classic is end of life.
 
 </td>
@@ -210,6 +221,9 @@ RViz during a carry. The held cube (purple) is attached to the gripper, and Move
 - An analytic IK for a 5-DOF arm: with the wrist roll fixed, a top-down grasp is a two-link triangle in the arm's plane plus the base angle.
 - Test-first development: writing each test and seeing it fail before writing the code that passes it.
 - Debugging by measurement: counting the RViz window's resize events found the flicker's cause after guesses about the GPU and the display driver had failed.
+- ArUco tags: detecting them, finding the camera's pose from known points with `solvePnP`, and casting a pixel's ray onto the table plane.
+- Why one small tag seen face-on can't pin down the camera's tilt: a small tilt and a sideways shift look almost the same, so I used two tags far apart. Points on the table still come out right even when the camera's own position is 13 mm off.
+- Why ArUco and not QR at this camera's resolution, and checking a detector for bias on synthetic images with known answers.
 
 </td>
 </tr>
@@ -217,7 +231,7 @@ RViz during a carry. The held cube (purple) is attached to the gripper, and Move
 <th align="left">What is the plan for next week?</th>
 <td>
 
-- Optional extra: find the bins from ArUco markers instead of their fixed positions.
+- Start on the real hardware: calibrate a USB webcam (`camera_calibration`), give the STM32 firmware a UART command mode (USART1 with DMA and the IDLE-line interrupt), and write a ros2_control hardware plugin that sends it the joint angles.
 - Record a demo video of the sort in Gazebo and RViz.
 - On the real arm, check the same three things as last week, and also how far the real jaws turn as they open.
 
