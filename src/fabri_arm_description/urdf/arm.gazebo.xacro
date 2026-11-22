@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
 <!--
-  Gazebo Classic: ros2_control hardware, the controller plugin and contact settings.
+  Gazebo (gz-sim): ros2_control hardware, the controller plugin and friction.
   Included by arm.urdf.xacro when sim:=true.
 
   Every joint takes an effort command, like a hobby servo's motor. The PID that turns a
@@ -9,9 +9,8 @@
 -->
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
 
-  <xacro:macro name="effort_joint" params="name **params">
+  <xacro:macro name="effort_joint" params="name">
     <joint name="${name}">
-      <xacro:insert_block name="params"/>
       <command_interface name="effort"/>
       <state_interface name="position">
         <param name="initial_value">0.0</param>
@@ -21,81 +20,59 @@
     </joint>
   </xacro:macro>
 
-  <ros2_control name="GazeboSystem" type="system">
+  <xacro:macro name="mimic_joint" params="name">
+    <joint name="${name}">
+      <state_interface name="position"/>
+      <state_interface name="velocity"/>
+      <state_interface name="effort"/>
+    </joint>
+  </xacro:macro>
+
+  <ros2_control name="GazeboSimSystem" type="system">
     <hardware>
-      <plugin>gazebo_ros2_control/GazeboSystem</plugin>
+      <plugin>gz_ros2_control/GazeboSimSystem</plugin>
     </hardware>
-    <xacro:effort_joint name="waist_joint"><params/></xacro:effort_joint>
-    <xacro:effort_joint name="shoulder_joint"><params/></xacro:effort_joint>
-    <xacro:effort_joint name="elbow_joint"><params/></xacro:effort_joint>
-    <xacro:effort_joint name="wrist_roll_joint"><params/></xacro:effort_joint>
-    <xacro:effort_joint name="wrist_pitch_joint"><params/></xacro:effort_joint>
-    <xacro:effort_joint name="gripper_joint"><params/></xacro:effort_joint>
-    <!-- The plugin copies gripper_joint's effort command to this finger -->
-    <xacro:effort_joint name="finger_right_joint">
-      <params>
-        <param name="mimic">gripper_joint</param>
-        <param name="multiplier">1</param>
-      </params>
-    </xacro:effort_joint>
+    <xacro:effort_joint name="waist_joint"/>
+    <xacro:effort_joint name="shoulder_joint"/>
+    <xacro:effort_joint name="elbow_joint"/>
+    <xacro:effort_joint name="wrist_roll_joint"/>
+    <xacro:effort_joint name="wrist_pitch_joint"/>
+    <xacro:effort_joint name="gripper_joint"/>
+    <!--
+      The other finger and both 4-bars follow gripper_joint through their URDF <mimic>.
+      DART has no mimic constraints, so gz_ros2_control drives these joints itself. State only.
+    -->
+    <xacro:mimic_joint name="finger_right_joint"/>
+    <xacro:mimic_joint name="finger_left_rocker_joint"/>
+    <xacro:mimic_joint name="finger_left_jaw_joint"/>
+    <xacro:mimic_joint name="finger_right_rocker_joint"/>
+    <xacro:mimic_joint name="finger_right_jaw_joint"/>
   </ros2_control>
 
   <gazebo>
-    <plugin filename="libgazebo_ros2_control.so" name="gazebo_ros2_control">
+    <plugin filename="gz_ros2_control-system" name="gz_ros2_control::GazeboSimROS2ControlPlugin">
       <parameters>$(find fabri_arm_description)/config/controllers.yaml</parameters>
     </plugin>
   </gazebo>
 
-  <!--
-    Joint damping is applied implicitly. The wrist and finger inertias are so small
-    (down to 3e-5 kg m^2) that explicit damping at a 1 ms step would be unstable.
-  -->
-  <xacro:macro name="gz_joint" params="name">
+  <xacro:macro name="gz_link" params="name mu">
     <gazebo reference="${name}">
-      <implicitSpringDamper>true</implicitSpringDamper>
-    </gazebo>
-  </xacro:macro>
-  <xacro:gz_joint name="waist_joint"/>
-  <xacro:gz_joint name="shoulder_joint"/>
-  <xacro:gz_joint name="elbow_joint"/>
-  <xacro:gz_joint name="wrist_roll_joint"/>
-  <xacro:gz_joint name="wrist_pitch_joint"/>
-  <xacro:gz_joint name="gripper_joint"/>
-  <xacro:gz_joint name="finger_right_joint"/>
-  <xacro:gz_joint name="finger_left_rocker_joint"/>
-  <xacro:gz_joint name="finger_left_jaw_joint"/>
-  <xacro:gz_joint name="finger_right_rocker_joint"/>
-  <xacro:gz_joint name="finger_right_jaw_joint"/>
-
-  <xacro:macro name="gz_link" params="name colour mu">
-    <gazebo reference="${name}">
-      <material>Gazebo/${colour}</material>
       <mu1>${mu}</mu1>
       <mu2>${mu}</mu2>
     </gazebo>
   </xacro:macro>
-  <xacro:gz_link name="base_link" colour="DarkGrey" mu="0.2"/>
-  <xacro:gz_link name="waist_link" colour="Blue" mu="0.2"/>
-  <xacro:gz_link name="upper_arm_link" colour="White" mu="0.2"/>
-  <xacro:gz_link name="forearm_link" colour="Blue" mu="0.2"/>
-  <xacro:gz_link name="wrist_link" colour="White" mu="0.2"/>
-  <xacro:gz_link name="gripper_base_link" colour="Blue" mu="0.2"/>
-
-  <!-- Jaws: high friction and stiff contacts that don't push the object away, for stable grasps -->
-  <xacro:macro name="gz_finger" params="name">
-    <xacro:gz_link name="${name}" colour="Black" mu="1.0"/>
-    <gazebo reference="${name}">
-      <kp>1e6</kp>
-      <kd>100.0</kd>
-      <minDepth>0.001</minDepth>
-      <maxVel>0.0</maxVel>
-    </gazebo>
-  </xacro:macro>
-  <xacro:gz_link name="finger_left_link" colour="Black" mu="0.2"/>
-  <xacro:gz_link name="finger_right_link" colour="Black" mu="0.2"/>
-  <xacro:gz_link name="finger_left_rocker_link" colour="Black" mu="0.2"/>
-  <xacro:gz_link name="finger_right_rocker_link" colour="Black" mu="0.2"/>
-  <xacro:gz_finger name="finger_left_jaw_link"/>
-  <xacro:gz_finger name="finger_right_jaw_link"/>
+  <xacro:gz_link name="base_link" mu="0.2"/>
+  <xacro:gz_link name="waist_link" mu="0.2"/>
+  <xacro:gz_link name="upper_arm_link" mu="0.2"/>
+  <xacro:gz_link name="forearm_link" mu="0.2"/>
+  <xacro:gz_link name="wrist_link" mu="0.2"/>
+  <xacro:gz_link name="gripper_base_link" mu="0.2"/>
+  <xacro:gz_link name="finger_left_link" mu="0.2"/>
+  <xacro:gz_link name="finger_right_link" mu="0.2"/>
+  <xacro:gz_link name="finger_left_rocker_link" mu="0.2"/>
+  <xacro:gz_link name="finger_right_rocker_link" mu="0.2"/>
+  <!-- Jaws: high friction for stable grasps -->
+  <xacro:gz_link name="finger_left_jaw_link" mu="1.0"/>
+  <xacro:gz_link name="finger_right_jaw_link" mu="1.0"/>
 
 </robot>

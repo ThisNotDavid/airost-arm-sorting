@@ -1,28 +1,30 @@
-# AIROST 26/27 ROS track: ROS 2 Humble + MoveIt 2 + Gazebo Classic + OpenCV
-# Matches the brief's Ubuntu 22.04 target, runs on any host Ubuntu (incl. 26.10)
-FROM osrf/ros:humble-desktop-full
+# AIROST 26/27 ROS track: ROS 2 Lyrical + MoveIt 2 + Gazebo Jetty + OpenCV
+# Lyrical is the current LTS (to May 2031) and runs on Ubuntu 26.04, the same as the host
+FROM osrf/ros:lyrical-desktop-full
 
 ARG USERNAME=david
 ARG USER_UID=1000
 ARG USER_GID=1000
 ENV DEBIAN_FRONTEND=noninteractive
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# upgrade first: the base image lags the ROS apt sync, and mixing its packages with newer ones
+# breaks typesupport (undefined symbol has_buffer_fields_service_msgs__msg__ServiceEventInfo)
+RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
       # motion planning
-      ros-humble-moveit \
-      ros-humble-moveit-resources-panda-moveit-config \
-      # simulation (Gazebo Classic 11, what sw2urdf-style tutorials use)
-      ros-humble-gazebo-ros-pkgs \
-      ros-humble-gazebo-ros2-control \
-      ros-humble-ros2-control \
-      ros-humble-ros2-controllers \
+      ros-lyrical-moveit \
+      ros-lyrical-moveit-resources-panda-moveit-config \
+      # simulation (Gazebo Jetty through ros_gz)
+      ros-lyrical-ros-gz \
+      ros-lyrical-gz-ros2-control \
+      ros-lyrical-ros2-control \
+      ros-lyrical-ros2-controllers \
       # URDF tooling + teleop GUIs
-      ros-humble-xacro \
-      ros-humble-joint-state-publisher-gui \
-      ros-humble-rqt-joint-trajectory-controller \
+      ros-lyrical-xacro \
+      ros-lyrical-joint-state-publisher-gui \
+      ros-lyrical-rqt-joint-trajectory-controller \
       # vision (colour detection, optional ArUco/QR)
-      ros-humble-cv-bridge \
-      ros-humble-vision-opencv \
+      ros-lyrical-cv-bridge \
+      ros-lyrical-vision-opencv \
       python3-opencv \
       # build + misc
       python3-colcon-common-extensions \
@@ -32,8 +34,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # The NVIDIA runtime adds the host's GPU device group (GID 989 on the dev laptop)
 # to the container. Give it a name so bash doesn't warn "cannot find name for group ID".
+# Ubuntu 24.04+ images ship an "ubuntu" user with UID 1000, which would clash with ours.
 ARG HOST_GPU_GID=989
-RUN (getent group ${HOST_GPU_GID} || groupadd --gid ${HOST_GPU_GID} hostgpu) \
+RUN (userdel -r ubuntu 2>/dev/null || true) \
+ && (getent group ${HOST_GPU_GID} || groupadd --gid ${HOST_GPU_GID} hostgpu) \
  && groupadd --gid ${USER_GID} ${USERNAME} \
  && useradd -m -s /bin/bash --uid ${USER_UID} --gid ${USER_GID} ${USERNAME} \
  && echo "${USERNAME} ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/${USERNAME}
@@ -41,8 +45,7 @@ RUN (getent group ${HOST_GPU_GID} || groupadd --gid ${HOST_GPU_GID} hostgpu) \
 USER ${USERNAME}
 WORKDIR /home/${USERNAME}/ws
 
-RUN echo 'source /opt/ros/humble/setup.bash' >> ~/.bashrc \
- && echo 'source /usr/share/gazebo/setup.sh' >> ~/.bashrc \
+RUN echo 'source /opt/ros/lyrical/setup.bash' >> ~/.bashrc \
  && echo '[ -f ~/ws/install/setup.bash ] && source ~/ws/install/setup.bash' >> ~/.bashrc \
  && rosdep update
 

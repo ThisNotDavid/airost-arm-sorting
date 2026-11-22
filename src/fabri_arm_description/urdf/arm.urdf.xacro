@@ -24,7 +24,9 @@
     gripper      5       0°       crank angle    0 = closed, 0.72 rad ≈ 41 mm between jaws, servo ratio TBD
 
   Each finger is a 4-bar linkage (crank on the gear, rocker, jaw), so the jaws stay within 4° of
-  upright. Gazebo closes the loop. RViz moves the rocker and jaw through fitted mimic joints.
+  upright. The rocker and jaw follow the gear through mimic joints, in RViz and in Gazebo, where
+  gz_ros2_control drives them. The jaw is kept parallel (rigid contacts need flat pads) and the
+  rocker is a linear fit to the 4-bar.
 
   The wrist roll turns about the forearm and the wrist pitch comes after it. With the offsets
   above the firmware IK always gives a gripper elevation of -90°, so the gripper points straight
@@ -34,7 +36,7 @@
 
   <!-- The STLs are git-ignored (CAD licence). Without them, visuals and collisions use boxes. -->
   <xacro:arg name="use_meshes" default="true"/>
-  <!-- Gazebo Classic: ros2_control, controller plugin, contacts (sim.launch.py sets it) -->
+  <!-- Gazebo (gz-sim): ros2_control, controller plugin, friction (sim.launch.py sets it) -->
   <xacro:arg name="sim" default="false"/>
 
   <xacro:property name="deg" value="${pi / 180}"/>
@@ -108,7 +110,8 @@
       <child link="${child}"/>
       <origin xyz="${xyz}"/>
       <axis xyz="${axis}"/>
-      <limit lower="${lower}" upper="${upper}" effort="${effort}" velocity="${velocity}"/>
+      <!-- Gazebo drives a mimic joint by velocity, and DART locks one that starts exactly on its limit -->
+      <limit lower="${lower - 0.01 if mimic else lower}" upper="${upper}" effort="${effort}" velocity="${velocity}"/>
       <dynamics damping="${damping}"/>
       <xacro:if value="${mimic != ''}">
         <mimic joint="${mimic}"/>
@@ -117,8 +120,8 @@
   </xacro:macro>
 
   <!--
-    A gripper linkage joint with no servo. In Gazebo the closed 4-bar moves it. RViz and
-    robot_state_publisher can't do loops, so the mimic multiplier is a linear fit to the 4-bar.
+    A gripper linkage joint with no servo. robot_state_publisher and Gazebo's DART engine can't
+    close loops, so it mimics gripper_joint: the rocker fitted to the 4-bar, the jaw kept parallel.
   -->
   <xacro:macro name="passive_joint" params="name parent child xyz axis multiplier">
     <joint name="${name}" type="revolute">
@@ -216,7 +219,7 @@
   </xacro:part>
 
   <xacro:passive_joint name="finger_left_rocker_joint" parent="gripper_base_link" child="finger_left_rocker_link" xyz="-0.003045 0.00321 0.058475" axis="1 0.000038 0" multiplier="1.2036"/>
-  <xacro:passive_joint name="finger_left_jaw_joint" parent="finger_left_link" child="finger_left_jaw_link" xyz="0 -0.009696 0.033168" axis="1 0.000038 0" multiplier="-0.8731"/>
+  <xacro:passive_joint name="finger_left_jaw_joint" parent="finger_left_link" child="finger_left_jaw_link" xyz="0 -0.009696 0.033168" axis="1 0.000038 0" multiplier="-1.0000"/>
 
   <xacro:part name="finger_right_link" material="black" mesh_rpy="0 0 0" mesh_collision="false"
               mass="0.00617233" com="-0.001472 0.004764 0.012162"
@@ -237,24 +240,7 @@
   </xacro:part>
 
   <xacro:passive_joint name="finger_right_rocker_joint" parent="gripper_base_link" child="finger_right_rocker_link" xyz="-0.003045 0.01146 0.058475" axis="-1 -0.000038 0" multiplier="1.1998"/>
-  <xacro:passive_joint name="finger_right_jaw_joint" parent="finger_right_link" child="finger_right_jaw_link" xyz="0 0.010711 0.03303" axis="-1 -0.000038 0" multiplier="-0.8981"/>
-
-  <xacro:if value="$(arg sim)">
-    <gazebo>
-      <joint name="finger_left_loop_joint" type="ball">
-        <parent>finger_left_rocker_link</parent>
-        <child>finger_left_jaw_link</child>
-        <pose>0 0.01075 0.0165 0 0 0</pose>
-      </joint>
-    </gazebo>
-    <gazebo>
-      <joint name="finger_right_loop_joint" type="ball">
-        <parent>finger_right_rocker_link</parent>
-        <child>finger_right_jaw_link</child>
-        <pose>0 -0.01025 0.0165 0 0 0</pose>
-      </joint>
-    </gazebo>
-  </xacro:if>
+  <xacro:passive_joint name="finger_right_jaw_joint" parent="finger_right_link" child="finger_right_jaw_link" xyz="0 0.010711 0.03303" axis="-1 -0.000038 0" multiplier="-1.0000"/>
 
   <link name="tcp"/>
   <joint name="tcp_joint" type="fixed">

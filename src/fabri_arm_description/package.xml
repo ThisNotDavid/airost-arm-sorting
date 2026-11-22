@@ -3,7 +3,7 @@
 <package format="3">
   <name>fabri_arm_description</name>
   <version>0.1.0</version>
-  <description>URDF, RViz display and Gazebo Classic simulation of the Fabri Creator 4.0 arm: 5 rotary joints plus a gripper.</description>
+  <description>URDF, RViz display and Gazebo (gz-sim) simulation of the Fabri Creator 4.0 arm: 5 rotary joints plus a gripper.</description>
   <maintainer email="92664381+ThisNotDavid@users.noreply.github.com">David Chang Gum Wai</maintainer>
   <license>TODO</license>
 
@@ -14,16 +14,20 @@
   <exec_depend>rviz2</exec_depend>
   <exec_depend>xacro</exec_depend>
 
-  <!-- Gazebo Classic simulation and sim_check.py -->
+  <!-- Gazebo (gz-sim) simulation and sim_check.py -->
   <exec_depend>control_msgs</exec_depend>
   <exec_depend>controller_manager</exec_depend>
-  <exec_depend>gazebo_msgs</exec_depend>
-  <exec_depend>gazebo_ros</exec_depend>
-  <exec_depend>gazebo_ros2_control</exec_depend>
-  <exec_depend>gripper_controllers</exec_depend>
+  <exec_depend>gz_ros2_control</exec_depend>
+  <exec_depend>gz_transport_vendor</exec_depend>
   <exec_depend>joint_state_broadcaster</exec_depend>
   <exec_depend>joint_trajectory_controller</exec_depend>
   <exec_depend>python3-numpy</exec_depend>
+  <!-- sort_cubes.py and sort_check.py -->
+  <exec_depend>cv_bridge</exec_depend>
+  <exec_depend>moveit_msgs</exec_depend>
+  <exec_depend>python3-opencv</exec_depend>
+  <exec_depend>ros_gz_bridge</exec_depend>
+  <exec_depend>ros_gz_sim</exec_depend>
   <exec_depend>rclpy</exec_depend>
   <exec_depend>sensor_msgs</exec_depend>
   <exec_depend>tf2_ros</exec_depend>
@@ -34,7 +38,7 @@
 
   <export>
     <build_type>ament_cmake</build_type>
-    <!-- Lets Gazebo resolve package://fabri_arm_description/meshes/... -->
+    <!-- ros_gz_sim adds this to GZ_SIM_RESOURCE_PATH, so Gazebo finds package://fabri_arm_description/meshes/... -->
     <gazebo_ros gazebo_model_path="${prefix}/.."/>
   </export>
 </package>

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Build (first run only) and start the AIROST Humble container.
+# Build (first run only) and start the AIROST Lyrical container.
 # Usage:  docker/run.sh          -> start / attach
 #         docker/run.sh rebuild  -> force rebuild the image
 set -e
 
-IMAGE=airost-humble
+IMAGE=airost-lyrical
 NAME=airost
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 WS="$(dirname "$SCRIPT_DIR")"   # repo root = colcon workspace, mounted as ~/ws
@@ -29,7 +29,7 @@ fi
 # allowed too. +local: would let every local process in. Works under XWayland too.
 xhost +SI:localuser:"$(id -un)" >/dev/null
 
-# ROS_LOCALHOST_ONLY keeps ROS 2 discovery off the lab Wi-Fi, so other people's
+# ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST keeps ROS 2 discovery off the lab Wi-Fi, so other people's
 # nodes on domain 0 can't see or drive yours. Remove it for a networked robot.
 # QT_ENABLE_HIGHDPI_SCALING=0: with a fractional scale (GNOME text scaling sets Xft.dpi), RViz's 3D
 # view flips between its logical and device-pixel sizes about 900 times a second, which flickers.
@@ -39,7 +39,7 @@ docker run -it --rm \
   --net=host --ipc=host \
   --gpus all \
   -e DISPLAY="$DISPLAY" \
-  -e ROS_LOCALHOST_ONLY=1 \
+  -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST \
   -e QT_X11_NO_MITSHM=1 \
   -e QT_ENABLE_HIGHDPI_SCALING=0 \
   -e NVIDIA_DRIVER_CAPABILITIES=all \

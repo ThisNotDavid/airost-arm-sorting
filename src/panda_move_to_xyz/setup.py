@@ -18,7 +18,6 @@ setup(
     maintainer_email='92664381+ThisNotDavid@users.noreply.github.com',
     description='Moves the Panda end effector to an XYZ target with MoveIt 2.',
     license='Apache-2.0',
-    tests_require=['pytest'],
     entry_points={
         'console_scripts': [
             'move_to_xyz = panda_move_to_xyz.move_to_xyz:main',

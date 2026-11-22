@@ -14,8 +14,8 @@ Two things in the zip get corrected:
 - Each finger is one welded mesh (gear, two bars and jaw) turning about the gear, which makes
   the jaws close in a V. The real gripper is a 4-bar linkage that keeps the jaws nearly upright.
   The script finds the linkage pins from the holes in the mesh, splits each finger into crank,
-  rocker and jaw, and closes the loop in Gazebo. RViz, which can't do loops, gets linear mimic
-  joints fitted to the 4-bar.
+  rocker and jaw, and drives the rocker and jaw with linear mimic joints fitted to the 4-bar,
+  with the jaw kept parallel. Neither RViz nor Gazebo's DART engine can close the loop itself.
 
 Run inside the container, from the workspace root:
     python3 src/fabri_arm_description/scripts/cad_to_home.py robotic_arm_description.zip
@@ -241,8 +241,10 @@ def split_finger(tris, B, C, D):
 def four_bar(A, B, C, D, axis, q_max, steps=73):
     """Solve the crank A-C, jaw C-D, rocker B-D linkage for crank angles 0..q_max about axis.
 
-    Returns the linear mimic multipliers (jaw relative to the crank, rocker), the worst gap at D
-    when RViz moves the links with those linear mimics, and a table for the log.
+    Returns the mimic multipliers (jaw relative to the crank, rocker), the worst gap at D when the
+    links move with those mimics, and a table for the log. The jaw is kept parallel (-1): the real
+    one turns under 4°, but in Gazebo's rigid contacts even that wedge leaves the jaws touching
+    the cube along their tip edges only, and the cube tips over.
     """
     e1 = np.cross(axis, Z)
     e1 /= np.linalg.norm(e1)
@@ -272,7 +274,7 @@ def four_bar(A, B, C, D, axis, q_max, steps=73):
         jaw_turn = ang(d - c) - ang(d0 - c0)
         rows.append((t, jaw_turn - t, ang(d - b) - ang(d0 - b), jaw_turn))
     rows = np.array(rows)
-    m_jaw = (rows[:, 0] @ rows[:, 1]) / (rows[:, 0] @ rows[:, 0])
+    m_jaw = -1.0
     m_rocker = (rows[:, 0] @ rows[:, 2]) / (rows[:, 0] @ rows[:, 0])
     gap = max(np.linalg.norm((a + r2(t) @ (c0 - a) + r2(t + m_jaw * t) @ (d0 - c0))
                              - (b + r2(m_rocker * t) @ (d0 - b))) for t in rows[:, 0])
@@ -311,7 +313,7 @@ def generate(zip_path, mesh_dir):
     joints, links = load(zip_path)
     q, gap, g = home_angles(joints, links)
     pose = fk(joints, q)
-    out, loops = [], []
+    out = []
     say = out.append
 
     for name, (ours, *_) in JOINTS.items():
@@ -323,7 +325,7 @@ def generate(zip_path, mesh_dir):
         r, p = pose[link]
         d = links[link]
         if link in FINGERS:
-            loops.append(finger(say, link, joints, links, pose, mesh_dir))
+            finger(say, link, joints, links, pose, mesh_dir)
         else:
             verts = d['verts'] @ r.T
             if link == 'base_link':
@@ -364,19 +366,6 @@ def generate(zip_path, mesh_dir):
                 f' effort="${{{size}_servo_effort}}"' + (f' mimic="{mimic}"/>' if mimic else '/>'))
             say('')
 
-    # Gazebo closes each linkage at pin D. A ball joint, so the planar loop isn't over-constrained.
-    say('  <xacro:if value="$(arg sim)">')
-    for name, rocker, jaw, d_in_jaw in loops:
-        say('    <gazebo>')
-        say(f'      <joint name="{name}" type="ball">')
-        say(f'        <parent>{rocker}</parent>')
-        say(f'        <child>{jaw}</child>')
-        say(f'        <pose>{fmt(d_in_jaw)} 0 0 0</pose>')
-        say('      </joint>')
-        say('    </gazebo>')
-    say('  </xacro:if>')
-    say('')
-
     # Grasp centre: between the fingertips, a little back from the tips
     tips = np.vstack([links[f]['verts'] @ pose[f][0].T + pose[f][1] for f in FINGERS])
     top = tips[:, 2].max()
@@ -393,7 +382,7 @@ def generate(zip_path, mesh_dir):
 
 
 def finger(say, link, joints, links, pose, mesh_dir):
-    """Emit one finger as crank (link), rocker and jaw. Returns the Gazebo loop joint to add."""
+    """Emit one finger as crank (link), rocker and jaw."""
     r, A = pose[link]
     zip_joint = joints[FINGERS[link]]
     gb = pose[zip_joint['parent']][1]
@@ -413,8 +402,9 @@ def finger(say, link, joints, links, pose, mesh_dir):
     for t, _, rock, jaw_turn in rows[::12]:
         print(f'   crank {math.degrees(t):5.1f} deg: jaw turns {math.degrees(jaw_turn):+5.2f}, '
               f'rocker {math.degrees(rock):+6.2f}', file=sys.stderr)
-    print(f'   mimic multipliers: jaw {m_jaw:+.4f} (relative to crank), rocker {m_rocker:+.4f}, '
-          f'worst RViz gap at D {gap * 1000:.2f} mm', file=sys.stderr)
+    print(f'   mimic multipliers: jaw {m_jaw:+.4f} (parallel, the 4-bar turns it at most '
+          f'{math.degrees(np.abs(rows[:, 3]).max()):.1f} deg), rocker {m_rocker:+.4f}, '
+          f'worst gap at D {gap * 1000:.2f} mm', file=sys.stderr)
 
     origins = {'crank': A, 'rocker': B, 'jaw': C}
     names = {'crank': link, 'rocker': rocker, 'jaw': jaw}
@@ -440,7 +430,6 @@ def finger(say, link, joints, links, pose, mesh_dir):
     say(f'  <xacro:passive_joint name="{side}_jaw_joint" parent="{link}" child="{jaw}"'
         f' xyz="{fmt(C - A)}" axis="{fmt(axis)}" multiplier="{m_jaw:.4f}"/>')
     say('')
-    return f'{side}_loop_joint', rocker, jaw, D - C
 
 
 def main():

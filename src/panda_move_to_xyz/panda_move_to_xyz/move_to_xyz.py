@@ -1,9 +1,8 @@
 """Move the Panda's end effector to an XYZ target using MoveIt 2.
 
-MoveIt's Python API (moveit_py) is not shipped as a binary for ROS 2 Humble,
-so this node talks to the `move_group` node directly through its
-`/move_action` action server (type moveit_msgs/action/MoveGroup). That is the
-same interface RViz's MotionPlanning panel uses.
+This node talks to the `move_group` node directly through its `/move_action`
+action server (type moveit_msgs/action/MoveGroup). That is the same interface
+RViz's MotionPlanning panel uses, and it needs no extra parameters at launch.
 
 The goal is expressed as constraints rather than a joint configuration:
   * a position constraint: the end-effector link must end inside a small
@@ -71,7 +70,7 @@ class MoveToXYZ(Node):
     def declare_number(self, name, default):
         """Declare a float parameter that also accepts whole numbers.
 
-        Humble fixes a parameter's type from its default, so -p y:=0 would be
+        ROS 2 fixes a parameter's type from its default, so -p y:=0 would be
         rejected as an integer. Dynamic typing lets it through, and
         build_goal() turns every number into a float.
         """

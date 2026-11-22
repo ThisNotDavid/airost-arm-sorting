@@ -7,14 +7,20 @@
 Each check prints PASS or FAIL with its numbers. The exit code is 1 if any check fails.
 """
 import math
+import subprocess
 import sys
 import time
 import traceback
+from types import SimpleNamespace
 
 import numpy as np
 import rclpy
-from control_msgs.action import FollowJointTrajectory, GripperCommand
-from gazebo_msgs.srv import DeleteEntity, GetEntityState, SpawnEntity
+from control_msgs.action import FollowJointTrajectory
+from gz.msgs.entity_factory_pb2 import EntityFactory
+from gz.msgs.entity_pb2 import Entity
+from gz.msgs.pose_v_pb2 import Pose_V
+from gz.transport import Node as GzNode
+from google.protobuf import text_format
 from rclpy.action import ActionClient
 from rclpy.duration import Duration
 from rclpy.node import Node
@@ -79,8 +85,8 @@ def z_axis(q):
 
 class Checker(Node):
 
-    def __init__(self):
-        super().__init__('sim_check', parameter_overrides=[
+    def __init__(self, world='arm_test', name='sim_check'):
+        super().__init__(name, parameter_overrides=[
             Parameter('use_sim_time', Parameter.Type.BOOL, True)])
         self.joints = {}      # name -> (position, velocity, effort)
         self.samples = None   # list of joint dicts while recording
@@ -93,10 +99,12 @@ class Checker(Node):
         self.tf = Buffer()
         self.tf_listener = TransformListener(self.tf, self)
         self.arm = ActionClient(self, FollowJointTrajectory, 'arm_controller/follow_joint_trajectory')
-        self.grip = ActionClient(self, GripperCommand, 'gripper_controller/gripper_cmd')
-        self.spawn = self.create_client(SpawnEntity, 'spawn_entity')
-        self.delete = self.create_client(DeleteEntity, 'delete_entity')
-        self.state = self.create_client(GetEntityState, 'gazebo/get_entity_state')
+        self.grip = ActionClient(self, FollowJointTrajectory, 'gripper_controller/follow_joint_trajectory')
+        self.poses = {}       # Gazebo model or link name -> gz Pose, links relative to their model
+        # Gazebo services and ground-truth poses come straight from gz-transport
+        self.world = f'/world/{world}'
+        self.gz = GzNode()
+        self.gz.subscribe(Pose_V, f'{self.world}/pose/info', self.on_poses)
 
     # ---- plumbing ----
 
@@ -106,6 +114,31 @@ class Checker(Node):
                                  msg.effort[i] if msg.effort else 0.0)
         if self.samples is not None:
             self.samples.append(dict(self.joints))
+
+    def on_poses(self, msg):
+        self.poses.update({p.name: p for p in msg.pose})
+
+    def gz_ready(self, timeout):
+        end = time.time() + timeout
+        while time.time() < end:
+            if f'{self.world}/create' in self.gz.service_list() and 'fabri_arm' in self.poses:
+                return True
+            time.sleep(0.1)
+        return False
+
+    def gz_call(self, service, request):
+        """Call a Gazebo service that answers with a Boolean. Through the gz CLI: a request from
+        this process can stall behind the pose callback and time out."""
+        out = subprocess.run(
+            ['gz', 'service', '-s', f'{self.world}/{service}', '--reqtype', f'gz.msgs.{type(request).__name__}',
+             '--reptype', 'gz.msgs.Boolean', '--timeout', '5000',
+             '--req', text_format.MessageToString(request, as_one_line=True)],
+            capture_output=True, text=True, timeout=30).stdout
+        return 'data: true' in out
+
+    def destroy_node(self):
+        self.gz.unsubscribe(f'{self.world}/pose/info')  # a pose callback during interpreter exit crashes it
+        super().destroy_node()
 
     def on_urdf(self, msg):
         for j in URDF.from_xml_string(msg.data).joints:
@@ -160,26 +193,32 @@ class Checker(Node):
         samples, self.samples = self.samples, None
         return samples
 
-    def gripper(self, position, max_effort=0.18):
-        goal = GripperCommand.Goal()
-        goal.command.position = position
-        goal.command.max_effort = max_effort
+    def gripper(self, position, duration=1.0):
+        """Open or close. The URDF caps the torque at the SG90's 0.18 N m, and stopping on an object
+        counts as success. Returns the joint effort and whether it stopped short (stalled)."""
+        goal = FollowJointTrajectory.Goal()
+        goal.trajectory.joint_names = ['gripper_joint']
+        goal.trajectory.points = [JointTrajectoryPoint(
+            positions=[position], velocities=[0.0], time_from_start=Duration(seconds=duration).to_msg())]
         handle = self.wait(self.grip.send_goal_async(goal))
         if not handle.accepted:
             raise RuntimeError('gripper goal rejected')
-        result = self.wait(handle.get_result_async(), timeout=30).result
+        self.wait(handle.get_result_async(), timeout=30)
         self.sleep(0.3)
-        return result
+        return SimpleNamespace(effort=self.joints['gripper_joint'][2],
+                               stalled=abs(self.pos('gripper_joint') - position) > 2 * DEG)
 
     def transform(self, child):
         return self.tf.lookup_transform('base_link', child, Time()).transform
 
     def entity(self, name):
-        """Success, position and z-axis of a Gazebo model."""
-        req = GetEntityState.Request(name=name, reference_frame='world')
-        res = self.wait(self.state.call_async(req))
-        p = res.state.pose.position
-        return res.success, np.array([p.x, p.y, p.z]), z_axis(res.state.pose.orientation)
+        """Success, position and z-axis of a Gazebo model, or of a link in the arm's frame."""
+        self.sleep(0.05)  # let a fresh pose message arrive
+        pose = self.poses.get(name)
+        if pose is None:
+            return False, None, None
+        p = pose.position
+        return True, np.array([p.x, p.y, p.z]), z_axis(pose.orientation)
 
     def cube_offset(self):
         """Cube centre relative to the tcp, and the cube's tilt in degrees."""
@@ -199,7 +238,7 @@ def run(node):
     while time.time() < end and not (node.limits and all(j in node.joints for j in needed)):
         rclpy.spin_once(node, timeout_sec=0.1)
     servers = node.arm.wait_for_server(timeout_sec=30) and node.grip.wait_for_server(timeout_sec=30)
-    services = all(c.wait_for_service(timeout_sec=30) for c in (node.spawn, node.delete, node.state))
+    services = node.gz_ready(timeout=30)
     ok, base0, _ = node.entity('fabri_arm') if services else (False, None, None)
     node.check('1 spawn', servers and services and ok and all(j in node.joints for j in needed),
                f'{len(node.joints)} joints on /joint_states, controllers and Gazebo services up')
@@ -265,8 +304,8 @@ def run(node):
     for name, position in (('open', node.limits['gripper_joint'][1]), ('closed', 0.0)):
         result = node.gripper(position)
         g, f = node.pos('gripper_joint'), node.mimic_finger()
-        body = node.entity('fabri_arm::gripper_base_link')[2]
-        jaws = [math.degrees(math.acos(min(1.0, abs(node.entity(f'fabri_arm::finger_{side}_jaw_link')[2] @ body))))
+        body = node.entity('gripper_base_link')[2]
+        jaws = [math.degrees(math.acos(min(1.0, abs(node.entity(f'finger_{side}_jaw_link')[2] @ body))))
                 for side in ('left', 'right')]
         ok = f is not None and abs(g - position) <= 2 * DEG and abs(g - f) <= 2 * DEG and max(jaws) <= 5.0
         node.check(f'6 gripper {name}', ok,
@@ -303,13 +342,13 @@ def cube_lift(node):
     tcp_grasp = np.array([tcp.x, tcp.y, tcp.z])
     node.move(2.0, **pose(grasp_z + LIFT / 100))
 
-    req = SpawnEntity.Request(name='test_cube', xml=CUBE_SDF, reference_frame='world')
-    req.initial_pose.position.x = float(tcp_grasp[0])
-    req.initial_pose.position.y = float(tcp_grasp[1])
-    req.initial_pose.position.z = CUBE / 2 + 0.001
-    req.initial_pose.orientation.z = math.sin(CUBE_AZIMUTH / 2)
-    req.initial_pose.orientation.w = math.cos(CUBE_AZIMUTH / 2)
-    if not node.wait(node.spawn.call_async(req)).success:
+    req = EntityFactory(sdf=CUBE_SDF, name='test_cube')
+    req.pose.position.x = float(tcp_grasp[0])
+    req.pose.position.y = float(tcp_grasp[1])
+    req.pose.position.z = CUBE / 2 + 0.001
+    req.pose.orientation.z = math.sin(CUBE_AZIMUTH / 2)
+    req.pose.orientation.w = math.cos(CUBE_AZIMUTH / 2)
+    if not node.gz_call('create', req):
         node.check('7 cube lift', False, 'could not spawn the cube')
         return
     node.sleep(1.0)
@@ -341,7 +380,7 @@ def cube_lift(node):
     node.gripper(node.limits['gripper_joint'][1])
     node.move(3.0, **{j: 0.0 for j in ARM})
     node.gripper(0.0)
-    node.wait(node.delete.call_async(DeleteEntity.Request(name='test_cube')))
+    node.gz_call('remove', Entity(name='test_cube', type=Entity.MODEL))
 
 
 def main():
