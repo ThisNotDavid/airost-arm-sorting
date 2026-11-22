@@ -10,6 +10,7 @@ forearm is 122.3 mm (not 120) and the wrist sits 3.7 mm to one side of the arm p
 """
 import math
 import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -104,3 +105,36 @@ def test_firmware_ik_matches_urdf(robot, target):
     x, y, z = target
     want = shoulder[1] + np.array([y, -x, z]) / 100
     assert np.linalg.norm(wrist[1] - want) < 0.005
+
+
+# ---- tcp_q: IK on the real CAD geometry, used by scripts/sort_cubes.py ----
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+
+
+def polar(r, azimuth_deg, z):
+    a = math.radians(azimuth_deg)
+    return (r * math.cos(a), r * math.sin(a), z)
+
+
+# The sort world's layout: cube grasps and the points above them on the loading lane, then the
+# release points above the bins, plus a low point far to each side
+TCP_TARGETS = ([polar(r, 20, z) for r in (0.12, 0.155, 0.19) for z in (0.0125, 0.08)]
+               + [polar(0.21, a, 0.08) for a in (-75, -50, -25)]
+               + [polar(0.15, -85, 0.03), polar(0.15, 85, 0.03)])
+
+
+@pytest.mark.parametrize('target', TCP_TARGETS)
+def test_tcp_ik_matches_urdf(robot, target):
+    from sort_cubes import tcp_q
+    pose = fk(robot, tcp_q(*target))
+    assert np.linalg.norm(pose['tcp'][1] - np.array(target)) < 0.001
+    gripper_dir = pose['gripper_base_link'][0] @ np.array([0, 0, 1.0])
+    assert math.degrees(math.acos(-gripper_dir[2])) < 0.5
+
+
+@pytest.mark.parametrize('target', [(0.40, 0.0, 0.0), (-0.15, 0.0, 0.05), (0.03, 0.0, 0.0125)])
+def test_tcp_ik_rejects_unreachable(target):
+    from sort_cubes import tcp_q
+    with pytest.raises(ValueError):
+        tcp_q(*target)

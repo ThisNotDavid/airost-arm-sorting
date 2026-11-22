@@ -1,0 +1,188 @@
+<?xml version="1.0"?>
+<sdf version="1.11">
+  <world name="sort">
+    <!-- 1 kHz physics, matching the controller update rate -->
+    <physics name="dart_1khz" type="dart">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>1</real_time_factor>
+      <real_time_update_rate>1000</real_time_update_rate>
+      <!-- FCL, DART's default, gives one contact point per box pair, so a held cube pivots
+           between the jaws. Bullet returns a full contact patch. -->
+      <dart>
+        <collision_detector>bullet</collision_detector>
+      </dart>
+    </physics>
+
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+    <!-- create, remove and set_pose services, used by sort_check.py -->
+    <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
+    <!-- /world/sort/pose/info, the ground truth sort_check.py reads -->
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+    <!-- renders the overhead camera, also headless through EGL -->
+    <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">
+      <render_engine>ogre2</render_engine>
+    </plugin>
+
+    <light type="directional" name="sun">
+      <cast_shadows>true</cast_shadows>
+      <pose>0 0 10 0 0 0</pose>
+      <diffuse>0.8 0.8 0.8 1</diffuse>
+      <specular>0.2 0.2 0.2 1</specular>
+      <direction>-0.5 0.1 -0.9</direction>
+    </light>
+
+    <model name="ground_plane">
+      <static>true</static>
+      <link name="link">
+        <collision name="collision">
+          <geometry><plane><normal>0 0 1</normal><size>10 10</size></plane></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><plane><normal>0 0 1</normal><size>10 10</size></plane></geometry>
+          <material>
+            <ambient>0.8 0.8 0.8 1</ambient>
+            <diffuse>0.8 0.8 0.8 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!--
+      Sorting scene. Cubes sit on a loading lane at azimuth 20°, faces towards the arm (its roll
+      joint can't turn the gripper about vertical). Bins are open-topped, 60 mm across and 30 mm
+      tall, at 0.21 m from the waist axis, clear of the base legs (about -90°, -18° and 54°, out to
+      0.176 m). sort_cubes.py keeps the bin positions and camera pose in step with this file.
+    -->
+    <model name="blue_cube">
+      <pose>0.112763 0.041042 0.013500000000000002 0 0 0.349066</pose>
+      <link name="link">
+        <inertial><mass>0.019</mass>
+          <inertia><ixx>1.9792e-06</ixx><iyy>1.9792e-06</iyy><izz>1.9792e-06</izz></inertia></inertial>
+        <collision name="collision"><geometry><box><size>0.025 0.025 0.025</size></box></geometry>
+          <surface><friction><ode><mu>1.0</mu><mu2>1.0</mu2></ode></friction></surface></collision>
+        <visual name="visual"><geometry><box><size>0.025 0.025 0.025</size></box></geometry>
+          <material><ambient>0.1 0.1 0.8 1</ambient><diffuse>0.1 0.1 0.8 1</diffuse></material></visual>
+      </link>
+    </model>
+    <model name="red_cube">
+      <pose>0.145652 0.053013 0.013500000000000002 0 0 0.349066</pose>
+      <link name="link">
+        <inertial><mass>0.019</mass>
+          <inertia><ixx>1.9792e-06</ixx><iyy>1.9792e-06</iyy><izz>1.9792e-06</izz></inertia></inertial>
+        <collision name="collision"><geometry><box><size>0.025 0.025 0.025</size></box></geometry>
+          <surface><friction><ode><mu>1.0</mu><mu2>1.0</mu2></ode></friction></surface></collision>
+        <visual name="visual"><geometry><box><size>0.025 0.025 0.025</size></box></geometry>
+          <material><ambient>0.8 0.1 0.1 1</ambient><diffuse>0.8 0.1 0.1 1</diffuse></material></visual>
+      </link>
+    </model>
+    <model name="green_cube">
+      <pose>0.178542 0.064984 0.013500000000000002 0 0 0.349066</pose>
+      <link name="link">
+        <inertial><mass>0.019</mass>
+          <inertia><ixx>1.9792e-06</ixx><iyy>1.9792e-06</iyy><izz>1.9792e-06</izz></inertia></inertial>
+        <collision name="collision"><geometry><box><size>0.025 0.025 0.025</size></box></geometry>
+          <surface><friction><ode><mu>1.0</mu><mu2>1.0</mu2></ode></friction></surface></collision>
+        <visual name="visual"><geometry><box><size>0.025 0.025 0.025</size></box></geometry>
+          <material><ambient>0.1 0.8 0.1 1</ambient><diffuse>0.1 0.8 0.1 1</diffuse></material></visual>
+      </link>
+    </model>
+    <model name="red_bin">
+      <static>true</static>
+      <pose>0.054352 -0.202844 0 0 0 -1.308997</pose>
+      <link name="link">
+        <collision name="wall0"><pose>0.0285 0.0000 0.015 0 0 0</pose><geometry><box><size>0.003 0.060 0.03</size></box></geometry></collision>
+        <visual name="wall0_visual"><pose>0.0285 0.0000 0.015 0 0 0</pose><geometry><box><size>0.003 0.060 0.03</size></box></geometry>
+          <material><ambient>0.8 0.1 0.1 1</ambient><diffuse>0.8 0.1 0.1 1</diffuse></material></visual>
+        <collision name="wall1"><pose>-0.0285 0.0000 0.015 0 0 0</pose><geometry><box><size>0.003 0.060 0.03</size></box></geometry></collision>
+        <visual name="wall1_visual"><pose>-0.0285 0.0000 0.015 0 0 0</pose><geometry><box><size>0.003 0.060 0.03</size></box></geometry>
+          <material><ambient>0.8 0.1 0.1 1</ambient><diffuse>0.8 0.1 0.1 1</diffuse></material></visual>
+        <collision name="wall2"><pose>0.0000 0.0285 0.015 0 0 0</pose><geometry><box><size>0.054 0.003 0.03</size></box></geometry></collision>
+        <visual name="wall2_visual"><pose>0.0000 0.0285 0.015 0 0 0</pose><geometry><box><size>0.054 0.003 0.03</size></box></geometry>
+          <material><ambient>0.8 0.1 0.1 1</ambient><diffuse>0.8 0.1 0.1 1</diffuse></material></visual>
+        <collision name="wall3"><pose>0.0000 -0.0285 0.015 0 0 0</pose><geometry><box><size>0.054 0.003 0.03</size></box></geometry></collision>
+        <visual name="wall3_visual"><pose>0.0000 -0.0285 0.015 0 0 0</pose><geometry><box><size>0.054 0.003 0.03</size></box></geometry>
+          <material><ambient>0.8 0.1 0.1 1</ambient><diffuse>0.8 0.1 0.1 1</diffuse></material></visual>
+      </link>
+    </model>
+    <model name="green_bin">
+      <static>true</static>
+      <pose>0.134985 -0.160869 0 0 0 -0.872665</pose>
+      <link name="link">
+        <collision name="wall0"><pose>0.0285 0.0000 0.015 0 0 0</pose><geometry><box><size>0.003 0.060 0.03</size></box></geometry></collision>
+        <visual name="wall0_visual"><pose>0.0285 0.0000 0.015 0 0 0</pose><geometry><box><size>0.003 0.060 0.03</size></box></geometry>
+          <material><ambient>0.1 0.8 0.1 1</ambient><diffuse>0.1 0.8 0.1 1</diffuse></material></visual>
+        <collision name="wall1"><pose>-0.0285 0.0000 0.015 0 0 0</pose><geometry><box><size>0.003 0.060 0.03</size></box></geometry></collision>
+        <visual name="wall1_visual"><pose>-0.0285 0.0000 0.015 0 0 0</pose><geometry><box><size>0.003 0.060 0.03</size></box></geometry>
+          <material><ambient>0.1 0.8 0.1 1</ambient><diffuse>0.1 0.8 0.1 1</diffuse></material></visual>
+        <collision name="wall2"><pose>0.0000 0.0285 0.015 0 0 0</pose><geometry><box><size>0.054 0.003 0.03</size></box></geometry></collision>
+        <visual name="wall2_visual"><pose>0.0000 0.0285 0.015 0 0 0</pose><geometry><box><size>0.054 0.003 0.03</size></box></geometry>
+          <material><ambient>0.1 0.8 0.1 1</ambient><diffuse>0.1 0.8 0.1 1</diffuse></material></visual>
+        <collision name="wall3"><pose>0.0000 -0.0285 0.015 0 0 0</pose><geometry><box><size>0.054 0.003 0.03</size></box></geometry></collision>
+        <visual name="wall3_visual"><pose>0.0000 -0.0285 0.015 0 0 0</pose><geometry><box><size>0.054 0.003 0.03</size></box></geometry>
+          <material><ambient>0.1 0.8 0.1 1</ambient><diffuse>0.1 0.8 0.1 1</diffuse></material></visual>
+      </link>
+    </model>
+    <model name="blue_bin">
+      <static>true</static>
+      <pose>0.190325 -0.088750 0 0 0 -0.436332</pose>
+      <link name="link">
+        <collision name="wall0"><pose>0.0285 0.0000 0.015 0 0 0</pose><geometry><box><size>0.003 0.060 0.03</size></box></geometry></collision>
+        <visual name="wall0_visual"><pose>0.0285 0.0000 0.015 0 0 0</pose><geometry><box><size>0.003 0.060 0.03</size></box></geometry>
+          <material><ambient>0.1 0.1 0.8 1</ambient><diffuse>0.1 0.1 0.8 1</diffuse></material></visual>
+        <collision name="wall1"><pose>-0.0285 0.0000 0.015 0 0 0</pose><geometry><box><size>0.003 0.060 0.03</size></box></geometry></collision>
+        <visual name="wall1_visual"><pose>-0.0285 0.0000 0.015 0 0 0</pose><geometry><box><size>0.003 0.060 0.03</size></box></geometry>
+          <material><ambient>0.1 0.1 0.8 1</ambient><diffuse>0.1 0.1 0.8 1</diffuse></material></visual>
+        <collision name="wall2"><pose>0.0000 0.0285 0.015 0 0 0</pose><geometry><box><size>0.054 0.003 0.03</size></box></geometry></collision>
+        <visual name="wall2_visual"><pose>0.0000 0.0285 0.015 0 0 0</pose><geometry><box><size>0.054 0.003 0.03</size></box></geometry>
+          <material><ambient>0.1 0.1 0.8 1</ambient><diffuse>0.1 0.1 0.8 1</diffuse></material></visual>
+        <collision name="wall3"><pose>0.0000 -0.0285 0.015 0 0 0</pose><geometry><box><size>0.054 0.003 0.03</size></box></geometry></collision>
+        <visual name="wall3_visual"><pose>0.0000 -0.0285 0.015 0 0 0</pose><geometry><box><size>0.054 0.003 0.03</size></box></geometry>
+          <material><ambient>0.1 0.1 0.8 1</ambient><diffuse>0.1 0.1 0.8 1</diffuse></material></visual>
+      </link>
+    </model>
+
+    <!-- Overhead camera, straight down: image up is +x and image right is -y -->
+    <model name="overhead_camera">
+      <static>true</static>
+      <pose>0.12 -0.07 0.8 0 1.5707963 0</pose>
+      <link name="link">
+        <sensor name="camera" type="camera">
+          <topic>overhead_camera/image_raw</topic>
+          <update_rate>5</update_rate>
+          <always_on>true</always_on>
+          <camera>
+            <camera_info_topic>overhead_camera/camera_info</camera_info_topic>
+            <horizontal_fov>1.0</horizontal_fov>
+            <image><width>640</width><height>480</height><format>R8G8B8</format></image>
+            <clip><near>0.05</near><far>3</far></clip>
+          </camera>
+        </sensor>
+      </link>
+    </model>
+
+    <gui fullscreen="0">
+      <plugin filename="MinimalScene" name="3D View">
+        <engine>ogre2</engine>
+        <scene>scene</scene>
+        <ambient_light>0.4 0.4 0.4</ambient_light>
+        <background_color>0.8 0.8 0.8</background_color>
+        <camera_pose>0.6 -0.6 0.45 0 0.4 2.36</camera_pose>
+      </plugin>
+      <plugin filename="EntityContextMenuPlugin" name="Entity context menu"/>
+      <plugin filename="GzSceneManager" name="Scene Manager"/>
+      <plugin filename="InteractiveViewControl" name="Interactive view control"/>
+      <plugin filename="CameraTracking" name="Camera Tracking"/>
+      <plugin filename="WorldControl" name="World control">
+        <play_pause>true</play_pause>
+        <step>true</step>
+        <start_paused>false</start_paused>
+      </plugin>
+      <plugin filename="WorldStats" name="World stats">
+        <sim_time>true</sim_time>
+        <real_time>true</real_time>
+        <real_time_factor>true</real_time_factor>
+      </plugin>
+      <plugin filename="EntityTree" name="Entity tree"/>
+    </gui>
+  </world>
+</sdf>
