@@ -9,10 +9,11 @@ AIROST 26/27 internship, IoT/ROS track.
 ```
 .
 ├── cad/                        # Where the arm's Fusion 360 file goes (third-party, not in git, see cad/README.md)
-├── docker/                     # Dockerfile + run script for the ROS 2 Humble environment
+├── docker/                     # Dockerfile + run script for the ROS 2 Lyrical environment
 ├── docs/                       # Weekly progress, project brief and documentation
 ├── src/                        # ROS 2 packages (colcon workspace source folder)
-│   ├── fabri_arm_description/  # The arm: URDF from the CAD, RViz display, Gazebo simulation and checks
+│   ├── fabri_arm_description/  # The arm: URDF from the CAD, RViz display, Gazebo simulation, sorting and checks
+│   ├── fabri_arm_moveit_config/  # MoveIt 2 config for the arm: planning groups, limits, controllers
 │   └── panda_move_to_xyz/      # MoveIt 2 node that moves the Panda's gripper to an XYZ target
 └── tests/                      # Host-side tests for docker/run.sh
 ```
@@ -21,7 +22,7 @@ The repo root is also the colcon workspace. It is mounted into the container at 
 
 ## Environment setup & installation
 
-The project targets ROS 2 Humble (Ubuntu 22.04). It runs in a Docker container, so the host can be any recent Ubuntu release. Development is done on Ubuntu 26.04 LTS.
+The project runs ROS 2 Lyrical Luth (the current LTS, supported to May 2031, on Ubuntu 26.04) with Gazebo Jetty and MoveIt 2.15. It runs in a Docker container, so the host can be any recent Ubuntu release. Development is done on Ubuntu 26.04 LTS. The brief suggests Ubuntu 22.04, which pairs with ROS 2 Humble and the end-of-life Gazebo Classic.
 
 ### Host prerequisites
 
@@ -55,16 +56,16 @@ No NVIDIA GPU? Remove `--gpus all` and the two `__NV_PRIME` / `__GLX` lines from
 ```bash
 git clone https://github.com/ThisNotDavid/airost-arm-sorting.git ~/airost_ws
 cd ~/airost_ws
-./docker/run.sh            # first run builds the image (~6 GB)
+./docker/run.sh            # first run builds the image (~8 GB)
 ```
 
 Run `./docker/run.sh` again in another terminal to open a second shell in the same container. To run a single command in the running container with ROS sourced, use `docker/exec.sh <command>`, for example `docker/exec.sh colcon build`. Use `./docker/run.sh rebuild` after changing the Dockerfile. It closes every shell in the running container and starts a fresh one from the new image.
 
 Only `~/ws` (this repo) survives when the container stops. Add packages to the Dockerfile instead of installing them inside the container.
 
-The container sets `ROS_LOCALHOST_ONLY=1`, so ROS 2 traffic stays on this computer and other people's nodes on the same network can't see or move yours. Remove that line from `docker/run.sh` if you need to talk to a robot over the network.
+The container sets `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`, so ROS 2 traffic stays on this computer and other people's nodes on the same network can't see or move yours. Remove that line from `docker/run.sh` if you need to talk to a robot over the network.
 
-The image contains ROS 2 Humble desktop-full, MoveIt 2, Gazebo 11 (Classic), ros2_control, cv_bridge and OpenCV.
+The image contains ROS 2 Lyrical desktop-full, MoveIt 2, Gazebo Jetty (gz-sim 10) with `ros_gz` and `gz_ros2_control`, ros2_control, cv_bridge and OpenCV.
 
 ### Verify the setup
 
@@ -89,7 +90,7 @@ The arm is the open-source design "Brazo robótico Arduino DIY con control de sm
 - **URDF:** made from the Fusion 360 file, which the mentor approved instead of SolidWorks + sw2urdf. A script on Windows exports the CAD to `robotic_arm_description.zip`. [`cad_to_home.py`](src/fabri_arm_description/scripts/cad_to_home.py) then turns that into `fabri_arm_description`:
   - It moves every frame so that all joints at zero is the firmware's home pose (arm straight up). Each joint angle is then the servo angle minus a fixed offset.
   - It fixes the wrist joint names, which the export had swapped. The roll turns about the forearm and comes before the pitch.
-  - It rebuilds the gripper's 4-bar linkage from the pin holes in the mesh, so the jaws stay nearly parallel.
+  - It rebuilds the gripper's 4-bar linkage from the pin holes in the mesh. The real jaws turn at most 4° as they open. The model keeps them exactly parallel, because Gazebo's rigid contacts need flat pads to hold a cube.
 - **Checked against the hardware:** a test runs the firmware's own inverse kinematics through the URDF. The link angles match exactly and the gripper points straight down. The CAD also shows two things the firmware model leaves out: the shoulder shaft sits 13.9 mm in front of the waist axis, and the forearm is 122.3 mm, not 120. Firmware targets land about 16 mm off on the real arm.
 - **Licence:** the design is Cults "Private use", so neither the CAD nor any mesh made from it is in this repo. [cad/README.md](cad/README.md) says where to get the CAD. Without the meshes, the arm is drawn and simulated with boxes and a cylinder.
 
@@ -99,8 +100,8 @@ Following the brief's recommended steps:
 
 1. **Done:** launch a pre-built arm (Panda) in Gazebo and RViz.
 2. **Done:** teleoperate the joints. This project's arm runs in RViz with a slider per joint, and in Gazebo with servo-like controllers.
-3. **In progress:** command the arm to XYZ coordinates through MoveIt. This works for the Panda (`panda_move_to_xyz`). Next is this project's arm, which needs its own MoveIt config. With 5 joints it can't reach arbitrary 6-D poses, so its goals will be position-only or top-down grasps.
-4. Combine the moves into colour-sorted pick and place: a camera, colour detection, and 3 cubes and 3 bins in the Gazebo world.
+3. **Done:** command the arm to XYZ coordinates through MoveIt, first the Panda (`panda_move_to_xyz`), then this arm (`fabri_arm_moveit_config`). With 5 joints the arm can't reach arbitrary 6-D poses. An analytic IK on the real CAD geometry turns each XYZ point into a top-down joint goal, and MoveIt plans it.
+4. **Done:** colour-sorted pick and place. An overhead camera finds the cubes, and each cube's colour picks its bin. See [Sort the cubes](#sort-the-cubes).
 
 ## Usage
 
@@ -126,7 +127,7 @@ ros2 launch moveit_resources_panda_moveit_config demo.launch.py
 ros2 run panda_move_to_xyz move_to_xyz --ros-args -p x:=0.4 -p y:=0.1 -p z:=0.4
 ```
 
-The node asks MoveIt's `move_group` to plan and execute a move of the gripper to the target, in metres in the `panda_link0` frame, pointing straight down (`-p constrain_orientation:=false` drops that). It uses `move_group`'s action interface because MoveIt's Python API isn't packaged for Humble.
+The node asks MoveIt's `move_group` to plan and execute a move of the gripper to the target, in metres in the `panda_link0` frame, pointing straight down (`-p constrain_orientation:=false` drops that). It uses `move_group`'s action interface, the same one RViz's MotionPlanning panel uses.
 
 ### Simulate the arm
 
@@ -137,14 +138,30 @@ ros2 launch fabri_arm_description sim.launch.py              # gui:=false runs w
 ros2 run fabri_arm_description sim_check.py                  # in a second shell
 ```
 
-Gazebo Classic opens with the arm at its home pose. Every joint is driven like a hobby servo: a PID turns the position target into torque, capped at the servo's stall torque (MG996R 1.0 N m, SG90 0.18 N m). The gripper's 4-bar linkage is simulated as a closed loop, so the jaws stay nearly parallel. `sim_check.py` runs the arm through 20 checks in about 3 minutes and prints PASS or FAIL for each:
+Gazebo (Jetty, DART physics) opens with the arm at its home pose. Every joint is driven like a hobby servo: a PID turns the position target into torque, capped at the servo's stall torque (MG996R 1.0 N m, SG90 0.18 N m). DART can't close the gripper's 4-bar loops, so `gz_ros2_control` drives the other finger, the rockers and the jaws through their mimic joints, with the jaws kept parallel. `sim_check.py` runs the arm through 20 checks in about 3 minutes and prints PASS or FAIL for each:
 - It holds still at home, and sweeps each joint to 80 % of its limits.
-- It holds the worst gravity loads (arm level forward uses 58 % of the shoulder servo).
+- It holds the worst gravity loads (arm level forward uses 59 % of the shoulder servo).
 - It reaches the firmware's IK targets with the gripper pointing down.
 - It opens and closes the gripper with the jaws upright.
-- It picks a 25 mm cube off the ground and holds it 6 cm up, flat (under 1° of tilt).
+- It picks a 25 mm cube off the ground and holds it 6 cm up, nearly flat (at most 3.5° of tilt across runs, the check allows 5°).
 
-The sorting pipeline is still to come.
+### Sort the cubes
+
+Inside the container, in three shells:
+
+```bash
+ros2 launch fabri_arm_description sim.launch.py world:=sort   # Gazebo: the arm, 3 cubes, 3 bins, a camera
+ros2 launch fabri_arm_moveit_config move_group.launch.py      # MoveIt, and RViz with the MotionPlanning panel
+ros2 run fabri_arm_description sort_cubes.py
+```
+
+The sort world has a red, a green and a blue 25 mm cube on a loading lane, and an open-topped bin of each colour. A camera 0.8 m up looks straight down. `sort_cubes.py` repeats until the camera sees no cube left, and exits with an error naming any cube it can't reach:
+1. It goes home and takes an image. OpenCV thresholds each colour in HSV and keeps blobs the size of a cube's top face, which drops the bins and any cube already in one.
+2. The blob's centre, through the camera's pinhole model, gives the cube's position to within about 1 mm.
+3. An analytic IK, the firmware's triangle on the real CAD geometry, turns each point into joint angles with the gripper pointing down. MoveIt plans each move around the ground, the bins and the cubes.
+4. The arm picks the cube, with the held cube attached to the gripper in MoveIt so it clears the bin walls, and drops it in the bin of the **detected** colour. Nothing in the code says which cube goes where.
+
+`ros2 run fabri_arm_description sort_check.py [seed]`, with the first two shells running, tests the whole thing. It shuffles the cubes into a random order on the lane, leaves in MoveIt what a crashed run would (a cube still on the gripper), runs `sort_cubes.py`, then uses Gazebo's ground truth to check that every cube landed inside the bin of its colour. Last, it puts one cube out of reach and checks that `sort_cubes.py` fails instead of reporting nothing left to sort (10 checks, about 2 minutes). Add `gui:=false` and `rviz:=false` to run it headless. The camera still renders, through the GPU.
 
 ## Weekly progress
 

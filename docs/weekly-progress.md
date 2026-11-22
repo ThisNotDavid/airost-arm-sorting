@@ -42,3 +42,33 @@
 
 **Blockers**
 - None. To check with the mentor: is it fine that the public repo shows the arm as simple shapes (the real meshes can't be shared)?
+
+## Week 3 (16 – 22 Nov 2026)
+
+**What I did**
+- Moved the whole stack to the latest releases: ROS 2 Lyrical Luth (LTS to 2031, on Ubuntu 26.04, the same as my laptop), Gazebo Jetty and MoveIt 2.15. Gazebo Classic is end of life, and Lyrical no longer ships its ROS packages.
+- Ported the arm's simulation to Gazebo Jetty, using the existing `sim_check.py` as the spec. All 20 checks pass, and the joints track more tightly than before (0.1° instead of up to 1°). What changed:
+  - Gazebo's DART engine can't close the gripper's 4-bar loops, so `gz_ros2_control` now drives the other finger, the rockers and the jaws through mimic joints.
+  - With rigid contacts, the jaws' small real-world tilt (under 4°) let a held cube tip over, so the model keeps the jaws parallel. The cube is now held with at most 3.5° of tilt (it was tipping 35°).
+  - The gripper uses a trajectory controller, because Lyrical has no gripper action controller. DART locks a velocity-driven joint that starts exactly on its limit, so mimic joints get 0.01 rad of slack.
+  - The second finger copies the first through a very stiff mimic servo. During fast arm moves the two fight, and the vibration walks a held cube along the jaws (11 mm in one fast swing, and once it dropped the blue cube beside its bin). The sorter now carries cubes at a third of its normal speed, and the cube moves under 0.5 mm over 8 swings. A separate servo per finger stopped the vibration, but the fingers then closed unevenly and tipped the cube, so I didn't keep it.
+- Wrote an analytic IK on the real CAD geometry (the firmware's triangle, plus the 13.9 mm shoulder offset, the 122.3 mm forearm and the TCP's 4.5 mm side offset). A test checks it against the URDF: every target lands within 1 mm with the gripper pointing down. The firmware's version was 16 mm off.
+- Set up MoveIt for the arm (`fabri_arm_moveit_config`): planning groups, collision pairs from `collisions_updater`, limits and controllers.
+- Built the test environment: a red, a green and a blue cube on a loading lane, three bins of matching colours, and an overhead camera.
+- Wrote `sort_cubes.py`:
+  - OpenCV finds each cube and its colour.
+  - The colour picks the bin, with no cube-to-bin mapping in the code.
+  - MoveIt plans each move around the bins, with the held cube attached to the gripper.
+- Wrote `sort_check.py`, which shuffles the cubes into a random order, runs the sorter and checks with Gazebo's ground truth that every cube is in its own bin. On the final code it passes 10/10 for three different orders. Each run takes about 2 minutes and lands the cubes within 14 mm of the bin centres.
+- A code review found two holes, now fixed and covered by `sort_check.py`:
+  - The sorter reported success while a cube lay out of reach. It now names the cube and exits with an error.
+  - A run that crashed mid-carry left a phantom cube on the gripper in MoveIt, which blocked every later grasp. The sorter now clears MoveIt's scene first.
+- Wrote the code test-first: the IK, the detection (on synthetic images) and the end-to-end check were each written and seen failing before the code that passes them.
+
+**What to do next**
+- Optional extra: find the bins from ArUco markers instead of their fixed positions.
+- Record a demo video of the sort in Gazebo and RViz.
+- On the real arm, check the same three things as last week, and also how far the real jaws turn as they open.
+
+**Blockers**
+- None. To tell the mentor: the brief says Ubuntu 22.04, but the project now runs ROS 2 Lyrical on Ubuntu 26.04 (in Docker), because Gazebo Classic is end of life.
