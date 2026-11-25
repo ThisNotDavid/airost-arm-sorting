@@ -262,6 +262,7 @@ RViz during a carry. The held cube (purple) is attached to the gripper, and Move
 - The sorter publishes each look on `/overhead_camera/detections`, labelled with every cube's and bin's position and an arrow from the next cube to its bin. RViz shows it in a Detections panel. Moving a cube while the arm is busy sends the arm to the new spot on its next look.
 - Fixed a bias in the cube positions. Away from the point under the camera, a cube's blob takes in its near side faces too, so its centre lies half a cube up, not on the top face. Mapping blobs at that height cut the error from 0.9–2.5 mm to 0.5–1.1 mm.
 - Audited the code and fixed, test-first, three ways the sorter could stop early or report success with a cube not sorted. A red or green cube knocked behind the arm's base was ignored, because every blob there was taken to be the arm's blue gripper. A cube touching the outside of its own bin merged with the bin's blob and was ignored too. One cube that couldn't be picked used up every cycle, so the other two were never tried. Fixing the last one let the arm drop a cube onto one lying in the wrong bin, which hid it from the camera, so the sorter now refuses to drop into a bin that holds a cube of another colour.
+- The detections image now darkens the part of the table the arm can't reach, worked out from the same IK test the sorter uses, and the overhead camera is drawn in Gazebo.
 
 </td>
 </tr>
@@ -283,6 +284,10 @@ The sorter's first look. It picks the red cube first, and the green one is still
 Its next look, after the green cube was moved by hand. It finds the cube at the new spot and picks it next:
 
 ![The overhead camera image with the green cube at its new spot, labelled 171, 131 mm, and an arrow from it to the green bin](images/week4-detections-after.png)
+
+The arm's reach on the same view. The bright half-ring is where a cube can be picked: its inner and outer edges are the arm's shortest and longest reach, and its flat edge is the waist's ±90° limit:
+
+![The overhead camera image darkened outside a bright half-ring around the arm's base, with the three cubes inside the ring](images/week4-reach-overlay.png)
 
 </td>
 </tr>
