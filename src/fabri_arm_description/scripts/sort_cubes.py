@@ -150,6 +150,12 @@ def table_points(cam, uv, h):
     return c[:2] + (h - c[2]) / rays[:, 2:] * rays[:, :2]
 
 
+def pixels(cam, points):
+    """Where points (N×3, m in base_link) show in the image, as N×2 px. The inverse of table_points()."""
+    k, d, r, c = cam
+    return cv2.projectPoints(np.asarray(points, float), cv2.Rodrigues(r)[0], -r @ c, k, d)[0].reshape(-1, 2)
+
+
 def detect_cubes(bgr, cam):
     """Cubes the overhead camera sees, as (colour, x, y) of each centre in base_link (m).
 
@@ -168,7 +174,9 @@ def detect_cubes(bgr, cam):
         for contour in cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]:
             m = cv2.moments(contour)
             if 0.5 * area <= m['m00'] <= 2 * area:
-                [(x, y)] = table_points(cam, [(m['m10'] / m['m00'], m['m01'] / m['m00'])], CUBE)
+                # Off the nadir the blob takes in the near side faces too. A cube is centrally symmetric, so
+                # the outline's centroid is the image of its centre, half a cube up, not of its top face.
+                [(x, y)] = table_points(cam, [(m['m10'] / m['m00'], m['m01'] / m['m00'])], CUBE / 2)
                 # shortcut: anything behind the waist axis is taken to be the arm's own gripper, so a cube
                 # knocked behind the base goes unreported. Mask the gripper's spot in the home image to upgrade.
                 if x > 0:
@@ -187,6 +195,34 @@ def detect_bins(bgr, cam):
             x, y = (tl + tr + br + bl) / 4
             bins[BIN_MARKERS[i]] = (float(x - TAG_OFFSET * math.cos(yaw)), float(y - TAG_OFFSET * math.sin(yaw)), yaw)
     return bins
+
+
+def annotate(bgr, cam, cubes, bins, pick=None):
+    """A copy of the camera image showing what the sorter found: each cube and bin, labelled with its
+    colour and place (mm), and an arrow from the cube being picked to the bin its colour chose."""
+    img = bgr.copy()
+    ink = {'red': (40, 40, 230), 'green': (40, 180, 40), 'blue': (230, 110, 30)}  # BGR
+
+    def px(*points):  # OpenCV's drawing wants plain int tuples
+        return [(int(round(u)), int(round(v))) for u, v in pixels(cam, points)]
+
+    def label(text, u, v, colour):
+        for thick, bgr_ in ((3, (0, 0, 0)), (1, ink[colour])):  # outlined, so it reads on any background
+            cv2.putText(img, text, (u, v), cv2.FONT_HERSHEY_SIMPLEX, 0.4, bgr_, thick, cv2.LINE_AA)
+
+    for colour, (x, y, _) in bins.items():
+        [(u, v)] = px((x, y, 0.0))
+        cv2.drawMarker(img, (u, v), ink[colour], cv2.MARKER_CROSS, 14, 2)
+        label(f'{colour} bin', u + 8, v - 8, colour)
+    for colour, x, y in cubes:
+        [(u, v)] = px((x, y, CUBE / 2))
+        cv2.circle(img, (u, v), 16, ink[colour], 2, cv2.LINE_AA)
+        label(f'{colour} {1000 * x:.0f}, {1000 * y:.0f} mm', u + 20, v + 4, colour)
+    if pick:
+        colour, x, y = pick
+        cv2.arrowedLine(img, *px((x, y, CUBE / 2), (*bins[colour][:2], 0.0)), ink[colour], 2, cv2.LINE_AA,
+                        tipLength=0.08)
+    return img
 
 
 def box(name, primitives):
@@ -225,6 +261,7 @@ class Sorter(Node):
         self.move_group = ActionClient(self, MoveGroup, 'move_action')
         self.grip = ActionClient(self, FollowJointTrajectory, 'gripper_controller/follow_joint_trajectory')
         self.scene = self.create_client(ApplyPlanningScene, 'apply_planning_scene')
+        self.detections = self.create_publisher(Image, 'overhead_camera/detections', 1)
         self.cubes = []  # names of the cube collision objects in the planning scene
 
     def on_image(self, msg):
@@ -347,22 +384,30 @@ class Sorter(Node):
                 return False
         self.apply(world=[bin_walls(c, *pose) for c, pose in bins.items()])
 
-        for cycle in range(MAX_CYCLES):
+        for cycle in range(MAX_CYCLES + 1):  # the last one only looks, so the last pick counts
             self.gripper(OPEN)
             if not self.move(home):
                 return False
             seen, missed = [], []
-            for colour, x, y in detect_cubes(self.look(), cam):
+            view = self.look()
+            found = detect_cubes(view, cam)
+            for colour, x, y in found:
                 try:
                     tcp_q(x, y, CUBE / 2), tcp_q(x, y, ABOVE)
                     seen.append((colour, x, y))
                 except ValueError as e:
                     self.get_logger().error(f'cannot reach the {colour} cube at ({x:.3f}, {y:.3f}): {e}')
                     missed.append(colour)
+            pick = seen[0] if seen and cycle < MAX_CYCLES else None
+            shown = self.bridge.cv2_to_imgmsg(annotate(view, cam, found, bins, pick), 'bgr8')
+            shown.header = self.image.header
+            self.detections.publish(shown)
             if not seen:
                 if not missed:
                     self.get_logger().info('no cubes left to sort')
                 return not missed
+            if cycle == MAX_CYCLES:
+                break
             self.remove(self.cubes)
             self.cubes = [f'{c}_cube_{i}' for i, (c, _, _) in enumerate(seen)]
             self.apply(world=[box(n, [((CUBE, CUBE, CUBE), x, y, CUBE / 2, math.atan2(y, x))])

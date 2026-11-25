@@ -2,8 +2,9 @@
 
 The camera matches worlds/sort.world: 640×480, horizontal FOV 1.0 rad, so f = 320 / tan(0.5)
 = 586.4 px, looking straight down from 0.8 m. A 25 mm cube's top is 0.775 m away, about 19 px
-across, and 100 px in the image is 100 × 0.775 / 586.4 = 0.132 m on the cube-top plane. A second
-camera is tilted about 10° and moved, as a real webcam would be, so nothing may assume straight down.
+across, and its centre 0.7875 m, where 100 px in the image is 100 × 0.7875 / 586.4 = 0.134 m. A
+second camera is tilted about 10° and moved, as a real webcam would be, so nothing may assume
+straight down.
 """
 import math
 import sys
@@ -15,7 +16,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 from sort_cubes import (ANCHOR_SIZE, ANCHORS, BIN_MARKERS, BIN_TAG_SIZE, CUBE, MARKERS,  # noqa: E402
-                        TAG_OFFSET, camera_pose, detect_bins, detect_cubes, table_points, tag_corners)
+                        TAG_OFFSET, camera_pose, detect_bins, detect_cubes, pixels, table_points, tag_corners)
 
 F = 320 / math.tan(0.5)
 K = [F, 0.0, 320.0, 0.0, F, 240.0, 0.0, 0.0, 1.0]
@@ -42,12 +43,6 @@ TILTED = camera((0.22, 0.01, 0.78), (0.12, -0.07, 0.0))
 CAMERAS = pytest.mark.parametrize('cam', [STRAIGHT, TILTED], ids=['straight', 'tilted'])
 
 
-def project(cam, points):
-    k, d, r, c = cam
-    uv, _ = cv2.projectPoints(np.asarray(points, float), cv2.Rodrigues(r)[0], -r @ c, k, d)
-    return uv.reshape(-1, 2)
-
-
 def image(*squares):
     """Grey image with filled squares (u, v, side_px, bgr) centred at pixel (u, v)."""
     img = np.full((480, 640, 3), GROUND, np.uint8)
@@ -61,6 +56,15 @@ def cube(u, v, bgr):
     return (u, v, 19, bgr)
 
 
+def solid_cube(img, cam, x, y, yaw, bgr):
+    """Fill a cube's outline as cam sees it, top and near sides in one colour, as Gazebo renders it."""
+    h, c, s = CUBE / 2, math.cos(yaw), math.sin(yaw)
+    corners = [(x + c * u - s * v, y + s * u + c * v, z) for u in (-h, h) for v in (-h, h) for z in (0, CUBE)]
+    hull = cv2.convexHull(np.round(pixels(cam, corners) * 16).astype(np.int32))
+    cv2.fillConvexPoly(img, hull, bgr, shift=4)  # 4 fractional bits keep the corners sub-pixel
+    return img
+
+
 def paste_tag(img, cam, marker_id, x, y, yaw, side):
     """Draw a flat tag on the table as cam sees it: the marker, side m across, in a one-cell white margin."""
     px, pad = 30, 5  # 6 cells of 5 px, close to its size in the image, so the warp hardly aliases
@@ -68,7 +72,7 @@ def paste_tag(img, cam, marker_id, x, y, yaw, side):
                              cv2.BORDER_CONSTANT, value=255)
     n = px + 2 * pad
     edges = np.float32([(0, 0), (n, 0), (n, n), (0, n)]) - 0.5  # pixel centres are at integers
-    h = cv2.getPerspectiveTransform(edges, project(cam, tag_corners(x, y, yaw, side * n / px)).astype(np.float32))
+    h = cv2.getPerspectiveTransform(edges, pixels(cam, tag_corners(x, y, yaw, side * n / px)).astype(np.float32))
     size = img.shape[1::-1]
     mask = cv2.warpPerspective(np.full((n, n), 255, np.uint8), h, size) > 0
     img[mask] = cv2.warpPerspective(cv2.cvtColor(tex, cv2.COLOR_GRAY2BGR), h, size)[mask]
@@ -92,7 +96,7 @@ def test_camera_pose_maps_the_table(cam):
     # shift of the camera trade off (0.3° for 4 mm), and that changes no point on the table.
     est = camera_pose(tags_image(cam, {}), K, D)
     grid = np.array([(x, y, CUBE) for x in np.linspace(0.05, 0.3, 6) for y in np.linspace(-0.3, 0.2, 6)])
-    assert table_points(est, project(cam, grid), CUBE) == pytest.approx(grid[:, :2], abs=0.002)
+    assert table_points(est, pixels(cam, grid), CUBE) == pytest.approx(grid[:, :2], abs=0.002)
 
 
 def test_camera_pose_needs_both_anchors():
@@ -121,10 +125,25 @@ def test_tags_are_not_cubes():
     assert detect_cubes(tags_image(STRAIGHT, BINS), STRAIGHT) == []
 
 
-def test_cube_under_a_tilted_camera():
-    [(u, v)] = project(TILTED, [(0.15, 0.05, CUBE)])
-    [(_, x, y)] = detect_cubes(image(cube(round(u), round(v), RED)), TILTED)
-    assert (x, y) == pytest.approx((0.15, 0.05), abs=0.002)
+@CAMERAS
+@pytest.mark.parametrize('turn', [0, 45])
+def test_cubes_away_from_the_nadir_are_found_at_their_centres(cam, turn):
+    # Away from the point under the camera it sees the near side faces too. A cube is centrally
+    # symmetric, so its outline's centroid is the image of its centre, half a cube up.
+    spots = {'red': (0.17, 0.14), 'green': (0.22, 0.02), 'blue': (0.10, 0.10)}
+    img = image()
+    for (colour, (x, y)), bgr in zip(spots.items(), (RED, GREEN, BLUE)):
+        solid_cube(img, cam, x, y, math.atan2(y, x) + math.radians(turn), bgr)
+    found = detect_cubes(img, cam)
+    assert sorted(c for c, _, _ in found) == sorted(spots)
+    for colour, x, y in found:
+        assert (x, y) == pytest.approx(spots[colour], abs=0.001), colour
+
+
+def test_solid_cube_under_the_camera():
+    # The control for the test above: straight under the camera no side shows, so the drawing has no bias
+    [(_, x, y)] = detect_cubes(solid_cube(image(), STRAIGHT, *CAMERA_XY, 0.3, GREEN), STRAIGHT)
+    assert (x, y) == pytest.approx(CAMERA_XY, abs=0.0003)
 
 
 def test_finds_each_colour():
@@ -143,10 +162,11 @@ def test_cube_at_the_principal_point_is_under_the_camera():
 
 
 def test_image_right_is_world_minus_y_and_image_up_is_world_plus_x():
+    step = 100 * (CAMERA_Z - CUBE / 2) / F  # m for 100 px, at a cube's centre height
     [(_, x, y)] = detect_cubes(image(cube(420, 240, BLUE)), STRAIGHT)
-    assert (x - CAMERA_XY[0], y - CAMERA_XY[1]) == pytest.approx((0.0, -0.132), abs=0.002)
+    assert (x - CAMERA_XY[0], y - CAMERA_XY[1]) == pytest.approx((0.0, -step), abs=0.001)
     [(_, x, y)] = detect_cubes(image(cube(320, 140, BLUE)), STRAIGHT)
-    assert (x - CAMERA_XY[0], y - CAMERA_XY[1]) == pytest.approx((0.132, 0.0), abs=0.002)
+    assert (x - CAMERA_XY[0], y - CAMERA_XY[1]) == pytest.approx((step, 0.0), abs=0.001)
 
 
 def test_ignores_bins_sorted_cubes_and_large_blobs():
