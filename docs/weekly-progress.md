@@ -247,3 +247,68 @@ RViz during a carry. The held cube (purple) is attached to the gripper, and Move
 </td>
 </tr>
 </table>
+
+## Week 4 (23 – 29 Nov 2026)
+
+<table>
+<tr>
+<th align="left" width="28%">What progress have you achieved this past week?</th>
+<td>
+
+- Showed that the cube positions are not hardcoded, in four ways. The camera is the sorter's only source of cube positions.
+- `sort_check.py` now puts the cubes at random spots anywhere in reach, not just in a random order on the lane. A new check compares where the camera finds each cube with where Gazebo put it.
+- Tested the test: I made a copy of the sorter that uses the world file's cube positions instead of the camera, and `sort_check.py` failed it.
+- The sort world's cubes now start at irregular spots instead of a straight lane, so the default demo doesn't look like fixed slots.
+- The sorter publishes each look on `/overhead_camera/detections`, labelled with every cube's and bin's position and an arrow from the next cube to its bin. RViz shows it in a Detections panel. Moving a cube while the arm is busy sends the arm to the new spot on its next look.
+- Fixed a bias in the cube positions. Away from the point under the camera, a cube's blob takes in its near side faces too, so its centre lies half a cube up, not on the top face. Mapping blobs at that height cut the error from 0.9–2.5 mm to 0.5–1.1 mm.
+
+</td>
+</tr>
+<tr>
+<th align="left">Proof of progress (screenshots, links, photos)</th>
+<td>
+
+- [08f0685](https://github.com/ThisNotDavid/airost-arm-sorting/commit/08f0685): random cube spots and the camera checked against ground truth
+- [13a9855](https://github.com/ThisNotDavid/airost-arm-sorting/commit/13a9855): the new world start and the Detections panel
+- Tests: `colcon test` passes 41/41. `sort_check.py` passed 14/14 for seeds 1 to 4. In all 15 measurements the camera found the cube within 1.1 mm of where Gazebo put it, and every sorted cube ended within about 12 mm of its bin's centre. Seed 5 failed 10/14: the red cube came out of the jaws mid-carry and landed against its bin's wall, the open problem from week 3.
+- The sorter with hardcoded cube positions, seed 4: 9/14. It closed its jaws on the empty spot six times ("missed the blue cube"), left every cube outside its bin, and never reported the cube put out of reach. The camera check still passed, because it runs the detector itself.
+- The default world, with the green cube moved from (131, 92) mm to (170, 130) mm as the arm set off to pick the red one: the next look found it at (171, 131) mm, and all three cubes were sorted.
+
+The sorter's first look. It picks the red cube first, and the green one is still at its starting spot:
+
+![The overhead camera image with each cube circled and labelled with its position, each bin crossed, and an arrow from the red cube to the red bin](images/week4-detections-before.png)
+
+Its next look, after the green cube was moved by hand. It finds the cube at the new spot and picks it next:
+
+![The overhead camera image with the green cube at its new spot, labelled 171, 131 mm, and an arrow from it to the green bin](images/week4-detections-after.png)
+
+</td>
+</tr>
+<tr>
+<th align="left">What challenges/problems are you encountering?</th>
+<td>
+
+- **Open:** a held cube can still come out of the jaws mid-carry (seed 5). It then lies against a bin wall, where MoveIt can't plan the open jaws down beside it, so every retry misses.
+- **Solved:** two of the IK tests crashed on a gripper pointing exactly straight down, because rounding put the cosine at 1.0000000000000002, just outside `acos`'s range. The tests now clamp it.
+- **Solved:** `image_view`'s `image_saver` saved nothing from the detections topic. It waits for a `camera_info` with exactly the same timestamp, and the sorter publishes one image per cycle with an older one. A small subscriber that writes every image does the job.
+
+</td>
+</tr>
+<tr>
+<th align="left">What have you learnt this past week?</th>
+<td>
+
+- Testing the test: break the code on purpose in the way the test should catch (here, hardcoded cube positions), and check that it fails.
+- A cube seen off the camera's axis shows its side faces, and because a cube is centrally symmetric, its outline is centred on the image of its centre.
+
+</td>
+</tr>
+<tr>
+<th align="left">What is the plan for next week?</th>
+<td>
+
+- Record the demo video: Gazebo, and RViz with the Detections panel, with a cube moved mid-run.
+
+</td>
+</tr>
+</table>
