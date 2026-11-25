@@ -261,6 +261,7 @@ RViz during a carry. The held cube (purple) is attached to the gripper, and Move
 - The sort world's cubes now start at irregular spots instead of a straight lane, so the default demo doesn't look like fixed slots.
 - The sorter publishes each look on `/overhead_camera/detections`, labelled with every cube's and bin's position and an arrow from the next cube to its bin. RViz shows it in a Detections panel. Moving a cube while the arm is busy sends the arm to the new spot on its next look.
 - Fixed a bias in the cube positions. Away from the point under the camera, a cube's blob takes in its near side faces too, so its centre lies half a cube up, not on the top face. Mapping blobs at that height cut the error from 0.9–2.5 mm to 0.5–1.1 mm.
+- Audited the code and fixed, test-first, three ways the sorter could stop early or report success with a cube not sorted. A red or green cube knocked behind the arm's base was ignored, because every blob there was taken to be the arm's blue gripper. A cube touching the outside of its own bin merged with the bin's blob and was ignored too. One cube that couldn't be picked used up every cycle, so the other two were never tried. Fixing the last one let the arm drop a cube onto one lying in the wrong bin, which hid it from the camera, so the sorter now refuses to drop into a bin that holds a cube of another colour.
 
 </td>
 </tr>
@@ -271,6 +272,7 @@ RViz during a carry. The held cube (purple) is attached to the gripper, and Move
 - [08f0685](https://github.com/ThisNotDavid/airost-arm-sorting/commit/08f0685): random cube spots and the camera checked against ground truth
 - [13a9855](https://github.com/ThisNotDavid/airost-arm-sorting/commit/13a9855): the new world start and the Detections panel
 - Tests: `colcon test` passes 41/41. `sort_check.py` passed 14/14 for seeds 1 to 4. In all 15 measurements the camera found the cube within 1.1 mm of where Gazebo put it, and every sorted cube ended within about 12 mm of its bin's centre. Seed 5 failed 10/14: the red cube came out of the jaws mid-carry and landed against its bin's wall, the open problem from week 3.
+- [cd2875d](https://github.com/ThisNotDavid/airost-arm-sorting/commit/cd2875d), [610e2cc](https://github.com/ThisNotDavid/airost-arm-sorting/commit/610e2cc), [52a4a87](https://github.com/ThisNotDavid/airost-arm-sorting/commit/52a4a87): the audit fixes. `colcon test` passes 42/42, with each new test seen failing first. With a red cube put in the blue bin, before the fix the arm tried red on all 6 cycles and never touched green or blue. After it, green was sorted, blue was held back with "the blue bin holds a cube of another colour", and the run ended with an error. After the fixes, `sort_check.py` passed 14/14 for all of seeds 1 to 5, with every cube within 14 mm of its bin's centre. Seed 5's pass is partly luck, because the cube that came out of the jaws earlier is a random event.
 - The sorter with hardcoded cube positions, seed 4: 9/14. It closed its jaws on the empty spot six times ("missed the blue cube"), left every cube outside its bin, and never reported the cube put out of reach. The camera check still passed, because it runs the detector itself.
 - The default world, with the green cube moved from (131, 92) mm to (170, 130) mm as the arm set off to pick the red one: the next look found it at (171, 131) mm, and all three cubes were sorted.
 
@@ -291,6 +293,7 @@ Its next look, after the green cube was moved by hand. It finds the cube at the 
 - **Open:** a held cube can still come out of the jaws mid-carry (seed 5). It then lies against a bin wall, where MoveIt can't plan the open jaws down beside it, so every retry misses.
 - **Solved:** two of the IK tests crashed on a gripper pointing exactly straight down, because rounding put the cosine at 1.0000000000000002, just outside `acos`'s range. The tests now clamp it.
 - **Solved:** `image_view`'s `image_saver` saved nothing from the detections topic. It waits for a `camera_info` with exactly the same timestamp, and the sorter publishes one image per cycle with an older one. A small subscriber that writes every image does the job.
+- **Solved:** a fix can open a new hole. Letting the arm skip a stuck cube let it bury that cube under a correct one, and only an end-to-end run with the cube placed by hand showed it.
 
 </td>
 </tr>
@@ -300,6 +303,7 @@ Its next look, after the green cube was moved by hand. It finds the cube at the 
 
 - Testing the test: break the code on purpose in the way the test should catch (here, hardcoded cube positions), and check that it fails.
 - A cube seen off the camera's axis shows its side faces, and because a cube is centrally symmetric, its outline is centred on the image of its centre.
+- "Nothing left to sort" is only as true as the detector: every blob the detector drops on purpose is a place a cube can hide, so each rule for dropping one needs a test with a real cube there.
 
 </td>
 </tr>
