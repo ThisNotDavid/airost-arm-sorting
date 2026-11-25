@@ -1,0 +1,46 @@
+{
+  "robot_name": "robotic_arm",
+  "package_name": "robotic_arm_description",
+  "comment": "Seeds per URDF link (top-level Fusion occurrence names). Fasteners attached by Fusion rigid joints are added automatically by flood fill. The gripper's 4-bar linkage (gear + bar + finger) is collapsed into one rigid finger link per side, driven by its gear joint.",
+  "links": {
+    "base_link": ["Base (1) (1):1", "Tapa Base:1", "Pata1:1", "Pata2:1", "Pata3:1", "Pata4:1", "Pata5:1",
+                  "Arduino_uno.6df525b0-a0fc-4683-8e1a-4d70c617ad71 v2:1", "Servo Motor MG996R:1"],
+    "waist_link": ["Eje Central:1"],
+    "upper_arm_link": ["Antebrazo (4):1"],
+    "forearm_link": ["Brazo:1"],
+    "wrist_link": ["Muñeca:1"],
+    "gripper_base_link": ["Base de la garra:1"],
+    "finger_left_link": ["Engranaje1:1", "Pinza1:1", "Barra1:1"],
+    "finger_right_link": ["Engranaje2:1", "Pinza2:1", "Barra2:1"]
+  },
+  "joints": [
+    {"name": "waist_joint",       "fusion": "Revolute 33", "parent": "base_link",         "child": "waist_link",        "lower": -1.5708, "upper": 1.5708, "effort": 5.0,  "velocity": 3.0},
+    {"name": "shoulder_joint",    "fusion": "Revolute 37", "parent": "waist_link",        "child": "upper_arm_link",    "lower": -1.5708, "upper": 1.5708, "effort": 5.0,  "velocity": 3.0},
+    {"name": "elbow_joint",       "fusion": "Revolute 38", "parent": "upper_arm_link",    "child": "forearm_link",      "lower": -1.5708, "upper": 1.5708, "effort": 5.0,  "velocity": 3.0},
+    {"name": "wrist_pitch_joint", "fusion": "Revolute 29", "parent": "forearm_link",      "child": "wrist_link",        "lower": -1.5708, "upper": 1.5708, "effort": 2.0, "velocity": 3.0},
+    {"name": "wrist_roll_joint",  "fusion": "Revolute 22", "parent": "wrist_link",        "child": "gripper_base_link", "lower": -1.5708, "upper": 1.5708, "effort": 2.0, "velocity": 3.0},
+    {"name": "finger_left_joint", "fusion": "Revolute 20", "parent": "gripper_base_link", "child": "finger_left_link",  "lower": -0.12,   "upper": 0.6,    "effort": 1.0, "velocity": 2.0},
+    {"name": "finger_right_joint","fusion": "Revolute 21", "parent": "gripper_base_link", "child": "finger_right_link", "lower": -0.12,   "upper": 0.6,    "effort": 1.0, "velocity": 2.0}
+  ],
+  "mass_override_kg": {
+    "comment": "catalogue weights; Fusion has these parts as solid steel",
+    "^Servo Motor MG996R": 0.055,
+    "^Servo Motor Micro": 0.009,
+    "^SG90 - Micro Servo": 0.009,
+    "^Arduino_uno": 0.025,
+    "^power jack": 0.004
+  },
+  "density_override_g_cm3": {
+    "comment": "3D-printed parts as solid PLA",
+    "^(Base|Eje Central|Antebrazo|Brazo|Mu|Pata|Tapa|Pinza|Engranaje|Barra|Seguro)": 1.24
+  },
+  "visual_mesh_cell_mm": 0.6,
+  "arm_joints": ["waist_joint", "shoulder_joint", "elbow_joint", "wrist_pitch_joint", "wrist_roll_joint"],
+  "gripper_joints": ["finger_left_joint", "finger_right_joint"],
+  "frame": {
+    "comment": "Fusion model is Y-up; rotate +90 deg about X so it is Z-up, put the waist axis at x=y=0 and the bottom of the base at z=0, then yaw so the arm reaches toward +X.",
+    "up_axis": "y",
+    "waist_joint": "waist_joint",
+    "face_x_toward_joint": "wrist_roll_joint"
+  }
+}

@@ -4,7 +4,7 @@ The STL files for the arm go in this folder. Git ignores them because the CAD's 
 
 ## Where they come from
 
-`build_ros2_package.py` on the Windows machine exports the arm from `cad/fabri-creator-4.0-arm.f3d` into `robotic_arm_description.zip`. Save the zip in the repo root (git ignores it too), then inside the container:
+On Windows, the scripts in [cad/fusion_scripts/](../../../cad/fusion_scripts/) export the arm from `cad/fabri-creator-4.0-arm.f3d` into `robotic_arm_description.zip` ([cad/README.md](../../../cad/README.md) has those steps). Save the zip in the repo root (git ignores it too), then inside the container:
 
 ```bash
 cd ~/ws

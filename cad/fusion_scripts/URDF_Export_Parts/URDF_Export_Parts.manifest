@@ -1,0 +1,10 @@
+{
+	"autodeskProduct": "Fusion360",
+	"type": "script",
+	"author": "David Chang Gum Wai",
+	"description": {
+		"": "Export each top-level part as STL + mass properties for URDF link grouping"
+	},
+	"supportedOS": "windows",
+	"editEnabled": true
+}

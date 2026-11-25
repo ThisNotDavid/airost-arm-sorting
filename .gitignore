@@ -20,3 +20,4 @@ cad/*.f3d
 cad/*.f3z
 src/fabri_arm_description/meshes/*.[sS][tT][lL]
 /robotic_arm_description.zip
+/airost.zip
