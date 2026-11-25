@@ -10,7 +10,8 @@ give the camera's pose (two anchors at measured spots) and each bin's colour and
 per bin), so neither is hardcoded. MoveIt plans every move around the ground, the bins and the
 cubes, with the held cube attached to the gripper. The node owns move_group's planning scene and
 clears it first. Exits 0 once the camera sees no cube left to sort, and 1 if a bin is missing or
-out of reach, a cube is out of reach or cubes are left after MAX_CYCLES.
+out of reach, a cube is out of reach, a bin holds a cube of another colour or cubes are left
+after MAX_CYCLES.
 """
 import math
 import sys
