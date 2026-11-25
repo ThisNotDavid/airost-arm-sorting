@@ -1,0 +1,546 @@
+% Final report, AIROST 26/27 IoT/ROS track.
+% Build from the repo root (TeX Live in Docker, nothing to install on the host):
+%   docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD/docs":/work -w /work/report \
+%     texlive/texlive:latest-medium latexmk -pdf -interaction=nonstopmode report.tex
+% The figures use PGF's basic layer (TikZ syntax ends every path with a semicolon), the screenshots come from docs/images.
+\documentclass[11pt,a4paper]{article}
+\usepackage[british]{babel}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=25mm]{geometry}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{siunitx}
+\usepackage{pgf}
+\usepackage{xcolor}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\graphicspath{{../images/}}
+\sisetup{range-phrase = \text{--}, range-units = single, per-mode = symbol}
+\emergencystretch=1em
+\addto\extrasbritish{\def\subsectionautorefname{section}}
+\newcommand{\code}[1]{\texttt{#1}}
+% Drawing helpers on PGF's basic layer, coordinates in mm
+\newcommand{\pu}{1mm}
+\newcommand{\seg}[4]{\pgfpathmoveto{\pgfpoint{#1*\pu}{#2*\pu}}\pgfpathlineto{\pgfpoint{#3*\pu}{#4*\pu}}\pgfusepath{stroke}}
+\newcommand{\arr}[4]{\begin{pgfscope}\pgfsetarrowsend{latex}\seg{#1}{#2}{#3}{#4}\end{pgfscope}}
+\newcommand{\dashseg}[4]{\begin{pgfscope}\pgfsetdash{{3pt}{3pt}}{0pt}\seg{#1}{#2}{#3}{#4}\end{pgfscope}}
+\newcommand{\lbl}[4][]{\pgftext[at=\pgfpoint{#2*\pu}{#3*\pu},#1]{#4}}
+\newcommand{\nodebox}[5]{\pgfpathrectangle{\pgfpoint{#1*\pu}{#2*\pu}}{\pgfpoint{#3*\pu}{#4*\pu}}\pgfusepath{stroke}%
+  \pgftext[at=\pgfpoint{#1*\pu+0.5*#3*\pu}{#2*\pu+0.5*#4*\pu}]{\shortstack{#5}}}
+\newcommand{\pin}[3]{\pgfpathcircle{\pgfpoint{#1*\pu}{#2*\pu}}{#3mm}\pgfusepath{fill}}
+\newcommand{\angarc}[5]{\pgfpathmoveto{\pgfpointadd{\pgfpoint{#1*\pu}{#2*\pu}}{\pgfpointpolar{#3}{#5*\pu}}}%
+  \pgfpatharc{#3}{#4}{#5*\pu}\pgfusepath{stroke}}
+\newcommand{\repo}{\url{https://github.com/ThisNotDavid/airost-arm-sorting}}
+
+\begin{document}
+
+\begin{titlepage}
+  \centering
+  \vspace*{30mm}
+  {\LARGE\bfseries Robotic Arm Automatic Object Sorting Simulation\par}
+  \vspace{6mm}
+  {\large A colour-sorting 5-axis arm in ROS~2, with the bins found from ArUco tags\par}
+  \vspace{20mm}
+  {\large Final report\par}
+  \vspace{4mm}
+  AIROST 26/27 internship, IoT/ROS track\par
+  \vspace{20mm}
+  {\large David Chang Gum Wai\par}
+  \vspace{2mm}
+  Bachelor of Electronic Engineering, Universiti Teknologi Malaysia\par
+  \vfill
+  Source code and this report: \repo\par
+  \vspace{4mm}
+  25 November 2026\par
+\end{titlepage}
+
+\begin{abstract}
+Automated sorting is safer to develop in simulation than on hardware, where untested code can damage the arm and its surroundings. This project simulates a 5-axis hobby robotic arm in ROS~2 that sorts a red, a green and a blue cube into bins of matching colour. The arm is modelled on a design I had already built and programmed on real hardware, so the simulation is checked against working firmware. An overhead camera is the only source of cube positions: OpenCV finds each cube and its colour, and the colour alone chooses the bin. The bins, and the camera's own pose, are found from ArUco tags rather than fixed coordinates, the brief's optional extra. An analytic inverse kinematics on the real CAD geometry turns each target into joint angles, and MoveIt plans every move around the bins. In Gazebo the camera locates the cubes within \qty{1.1}{\milli\metre} and the bins within \qty{1.2}{\milli\metre}. An end-to-end test that scatters and turns the cubes and swaps the bins passed all 14 checks on five random layouts. A copy of the sorter with the cube positions hardcoded failed it.
+\end{abstract}
+
+\tableofcontents
+\clearpage
+
+% ---------------------------------------------------------------------------
+\section{Introduction}
+
+\subsection{Problem}
+Fulfilment centres sort millions of parcels a day with robotic arms. Developing that code on a physical arm risks damage to the hardware and harm to the people around it, so it is safer to develop and test it in simulation first. The brief asks for a simulated robotic arm in ROS that picks up a red, a green and a blue cube and places each in the bin of its colour, without collision. The arm must choose the bin from the colour it detects, not from a cube-to-bin mapping written into the code. As an optional extra, the arm may find the bins from visual markers instead of hardcoded positions.
+
+\subsection{Objectives}
+\begin{enumerate}
+  \item Model a robotic arm in URDF and simulate it in Gazebo, with joint control that behaves like the real servos.
+  \item Command the arm to XYZ targets through MoveIt.
+  \item Detect each cube and its colour with a camera, and place it in the bin of that colour.
+  \item Find the bins from fiducial markers, so neither the cubes nor the bins have hardcoded positions.
+  \item Show with automated tests that the sort works and that nothing is hardcoded.
+\end{enumerate}
+
+\subsection{Scope and changes from the brief}
+The project is simulation only. The brief lists its software as a reference, and three choices differ from it.
+\begin{description}
+  \item[The arm.] The brief suggests designing a 6-axis arm in SolidWorks and exporting it with sw2urdf. This project instead uses an open-source 5-axis design from Cults3D~\cite{cults}, which I built and programmed with STM32 firmware for the UTM Robotic Arm Workshop 2025~\cite{firstarm}. The mentor approved both changes. Scripts convert its Fusion~360 CAD to URDF (\autoref{sec:cad}). Modelling an arm that already exists means the simulation can be checked against firmware that works on real hardware.
+  \item[The environment.] The bins, cubes, tags and camera are described in an SDF world file rather than modelled in SolidWorks.
+  \item[The software.] The brief names Ubuntu 22.04, which pairs with ROS~2 Humble and Gazebo Classic. Gazebo Classic reached end of life in January 2025~\cite{gzclassic}, so the project uses ROS~2 Lyrical Luth~\cite{ros2} (the current long-term release, supported to May 2031~\cite{rosreleases}), Gazebo Jetty~\cite{gazebo} and MoveIt~2.15~\cite{moveit}, in a Docker container on Ubuntu 26.04.
+\end{description}
+
+% ---------------------------------------------------------------------------
+\section{System overview}
+
+\autoref{fig:architecture} shows the running system. Gazebo simulates the arm, the table and an overhead camera. \code{ros\_gz\_bridge} carries the camera's images into ROS~2, where the sorter node, \code{sort\_cubes.py}, finds the cubes and the bins. For each cube it asks MoveIt's \code{move\_group} to plan and execute the moves, and drives the gripper directly. ros2\_control's controllers~\cite{ros2control} run inside Gazebo through \code{gz\_ros2\_control}, turning each joint's target into a torque. The sorter also publishes every image it takes, labelled with what it found, and RViz shows it.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{pgfpicture}
+    \nodebox{0}{40}{38}{24}{\textbf{Gazebo Jetty}\\[1mm]\small DART physics\\\small overhead camera}
+    \nodebox{62}{40}{38}{24}{\textbf{sort\_cubes.py}\\[1mm]\small detection, IK\\\small pick and place}
+    \nodebox{122}{40}{24}{24}{\textbf{RViz}\\[1mm]\small Detections\\\small panel}
+    \nodebox{0}{0}{38}{24}{\textbf{gz\_ros2\_control}\\[1mm]\small controllers\\\small effort PIDs}
+    \nodebox{62}{0}{38}{24}{\textbf{move\_group}\\[1mm]\small MoveIt 2, OMPL\\\small planning scene}
+    % camera into the sorter, detections out to RViz
+    \arr{38}{52}{62}{52}
+    \lbl[bottom]{50}{56}{\scriptsize images}
+    \lbl[bottom]{50}{53}{\scriptsize ros\_gz\_bridge}
+    \arr{100}{52}{122}{52}
+    \lbl[bottom]{111}{53}{\scriptsize detections}
+    % sorter to MoveIt and to the gripper controller
+    \arr{86}{40}{86}{24}
+    \lbl[left]{88}{34}{\scriptsize move\_action}
+    \lbl[left]{88}{30}{\scriptsize planning scene}
+    \arr{66}{40}{38}{21.3}
+    \lbl[left]{57}{27}{\scriptsize gripper}
+    % MoveIt to the arm controller
+    \arr{62}{10}{38}{10}
+    \lbl[bottom]{50}{11}{\scriptsize arm trajectory}
+    % controllers and physics
+    \arr{12}{24}{12}{40}
+    \arr{26}{40}{26}{24}
+    \lbl[right]{10}{32}{\scriptsize torques}
+    \lbl[left]{28}{32}{\scriptsize joint states}
+  \end{pgfpicture}
+  \caption{The running system. Boxes are processes and arrows are ROS~2 topics, services and actions. The joint states also reach the sorter and \code{move\_group}.}
+  \label{fig:architecture}
+\end{figure}
+
+\subsection{Packages}
+\begin{description}
+  \item[\code{fabri\_arm\_description}] The arm's URDF, generated from the CAD, the Gazebo worlds and launch files, the controller configuration, the sorter, and the tests.
+  \item[\code{fabri\_arm\_moveit\_config}] The MoveIt configuration, written by hand: the planning groups, disabled collision pairs, joint limits and controllers.
+  \item[\code{panda\_move\_to\_xyz}] A first MoveIt node that moves the Franka Panda's gripper to an XYZ target, from the brief's suggested learning steps.
+\end{description}
+
+\subsection{Environment}
+Everything runs in a Docker container built from the repository's Dockerfile, so the host needs only Docker. The container runs with the host user's ID, shares the X display for Gazebo and RViz, and uses the NVIDIA GPU when the Container Toolkit is present, falling back to software rendering otherwise. ROS~2 discovery is limited to the local machine, so other users' nodes on a shared network cannot see or move the arm. The README gives the installation steps, and \autoref{app:run} summarises how to run the demo.
+
+% ---------------------------------------------------------------------------
+\section{The arm model}
+
+\subsection{The real arm}
+The arm is the Cults3D design ``Brazo rob\'otico Arduino DIY con control de smartphone 2023''~\cite{cults}. It has five rotary joints (base yaw, shoulder pitch, elbow pitch, wrist roll and wrist pitch) and a gripper, driven by hobby servos: MG996R on the base, shoulder and elbow, and SG90 on the wrist and gripper. The upper arm and forearm are both \qty{12}{\centi\metre}, for a reach of about \qty{24}{\centi\metre}. My build of it~\cite{firstarm} runs STM32 firmware with an analytic inverse kinematics, which the simulation is checked against. Every servo maps a pulse of \qtyrange{500}{2500}{\micro\second} to \qtyrange{0}{180}{\degree}.
+
+\subsection{From CAD to URDF}
+\label{sec:cad}
+The brief's route, SolidWorks with sw2urdf, turns a CAD assembly into a URDF package. Fusion~360 has a similar open-source exporter~\cite{fusionexporter}, but it needs the design built for it: one component per link, holding only bodies, with the root named \code{base\_link}. The downloaded design is instead 80 separate top-level parts, from the printed parts to the servos, an Arduino and every screw, joined by Fusion joints. So rather than rebuild the design by hand, the scripts in \code{cad/fusion\_scripts} read it unchanged and convert it in three steps.
+
+\paragraph{Exporting from Fusion~360.} Two Fusion scripts read the design without changing it. \code{URDF\_Inspect} records where each part sits and every joint, with its type, its axis and the two parts it joins. \code{URDF\_Export\_Parts} saves each part as an STL mesh, with the mass, centre of mass and inertia tensor that Fusion computes for it.
+
+\paragraph{Building the package.} \code{build\_ros2\_package.py} turns these exports into a ROS~2 package.
+\begin{itemize}
+  \item \emph{Links.} \code{link\_map.json} names one or more seed parts for each of the eight links. A part fixed to a seed by a Fusion rigid joint, such as a screw or a servo, joins the seed's link, and so on outward along the rigid joints. The script stops if a part is left without a link or a rigid joint joins two links, so no part is lost or counted twice.
+  \item \emph{Joints.} Each URDF joint takes its origin and axis from a named Fusion revolute joint, once a check confirms that the Fusion joint connects the two links the map expects.
+  \item \emph{Frame.} The design is modelled with $y$ up. The script turns it $z$ up, puts the waist axis at the origin and the bottom of the base at $z = 0$, and turns it about the vertical so that the arm reaches along $+x$.
+  \item \emph{Mass.} The printed body is PLA, so the script computes each of its 21 parts as solid PLA (\qty{1.24}{\gram\per\centi\metre\cubed}) from the part's volume. The servos, the Arduino and the power jack take their catalogue masses, and the screws, nuts and washers keep Fusion's. The arm comes to \qty{0.86}{\kilogram}: \qty{614}{\gram} of PLA, \qty{221}{\gram} of servos and electronics and \qty{26}{\gram} of screws, nuts and washers. Solid PLA is an upper bound, because real prints are partly hollow. At an assumed \qty{50}{\percent} infill with \qty{0.8}{\milli\metre} solid walls, the printed parts would weigh about \qty{430}{\gram} and the arm about \qty{0.68}{\kilogram}, with lower link inertias to match. The model keeps solid parts. Each part's inertia tensor $I_i$ about its own centre of mass is scaled by its mass ratio $k_i = m_i / m_{\mathrm{F},i}$, where $m_{\mathrm{F},i}$ is Fusion's mass and $m_i$ the corrected one, and moved to the link's centre of mass with the parallel axis theorem:
+  \begin{equation}
+    I_\text{link} = \sum_i \Big( k_i I_i + m_i \big( \lVert \mathbf{d}_i \rVert^2 \mathbf{1} - \mathbf{d}_i \mathbf{d}_i^{\mathsf{T}} \big) \Big),
+  \end{equation}
+  where $\mathbf{d}_i$ runs from the link's centre of mass to the part's and $\mathbf{1}$ is the identity matrix. These link inertias set the joint inertias behind the damping gains in \autoref{tab:gains}.
+  \item \emph{Meshes.} Each link's parts merge into one visual mesh, simplified by snapping its vertices to a \qty{0.6}{\milli\metre} grid, and one convex hull for collisions. Each part's mesh centroid must lie within \qty{5}{\milli\metre} of Fusion's centre of mass, which catches a mesh exported in the wrong frame.
+  \item \emph{Gripper.} Each finger's gear, bar and jaw become one rigid link turning about the gear. \code{cad\_to\_home.py} splits them again (\autoref{sec:gripper}).
+\end{itemize}
+\code{verify\_package.py} then checks the package without ROS: the links form one tree, every mass is positive, every inertia tensor is positive definite and obeys the triangle inequality, the joint axes are unit vectors with valid limits, the ros2\_control and controller joints match the URDF, and the base rests on $z = 0$.
+
+\paragraph{Into the home pose.} The package's zero pose is the CAD's pose, and it names the two wrist joints the wrong way round. \code{cad\_to\_home.py}, run in the container on a zip of the package, converts it into the arm's URDF:
+\begin{itemize}
+  \item It moves every link frame so that all joints at zero is the firmware's home pose, with the arm straight up. Each joint angle is then the servo angle minus a fixed offset (\autoref{tab:joints}).
+  \item It corrects the wrist joint names. The roll turns about the forearm's long axis and comes before the pitch, and their axes cross at a wrist centre.
+  \item It uses the exact base mesh for collisions. The export's simplified hull bridged the gaps between the base's legs, so cubes near the arm rested on an invisible ramp.
+\end{itemize}
+
+\begin{table}[htbp]
+  \centering
+  \begin{tabular}{clccl}
+    \toprule
+    Servo & Joint & Offset & Range of $q$ & Notes \\
+    \midrule
+    0 & waist (base yaw) & \ang{90} & \ang{-90} to \ang{90} & \\
+    1 & shoulder pitch & \ang{90} & \ang{-90} to \ang{90} & \\
+    2 & elbow pitch & \ang{45} & \ang{-45} to \ang{135} & \\
+    3 & wrist roll & \ang{90} & \ang{-90} to \ang{90} & held at servo \ang{90} in the firmware \\
+    4 & wrist pitch & \ang{90} & \ang{-90} to \ang{90} & \\
+    5 & gripper & \ang{0} & \qtyrange{0}{0.72}{\radian} & crank angle of the 4-bar \\
+    \bottomrule
+  \end{tabular}
+  \caption{Servo angles and URDF joint angles. In every case $q = \text{servo} - \text{offset}$, and the home pose is $q = 0$.}
+  \label{tab:joints}
+\end{table}
+
+\subsection{The gripper}
+\label{sec:gripper}
+Each finger is a 4-bar linkage: a crank on the servo's gear and a rocker both hold the jaw, which stays nearly parallel (it turns at most \ang{4}) as it opens. Because the jaw rides the crank's arc, it also retracts as it opens. \code{cad\_to\_home.py} finds the linkage's pins from the holes in the CAD mesh and splits each finger into its crank, rocker and jaw.
+
+URDF describes only trees, and neither RViz nor the DART physics engine can close the linkage's loops. So the gripper has one driven joint, \code{gripper\_joint} on the left crank, and the right finger, the rockers and the jaws follow it as mimic joints, which \code{gz\_ros2\_control} drives by velocity. The jaws are kept exactly parallel: with DART's rigid contacts, the real \ang{4} wedge touched the cube only along the jaw tips and the cube tipped over. The gripper opens from 0 (closed) to \qty{0.72}{\radian}, which leaves \qty{37.1}{\milli\metre} between the jaw pads, and it stops at \qty{0.445}{\radian} on a \qty{25}{\milli\metre} cube.
+
+\subsection{Licence}
+The design's licence is Cults ``Private use'', so the CAD and every mesh made from it stay out of the public repository. Without the meshes the URDF draws and simulates the arm with boxes and a cylinder, so a fresh clone still runs, and the tests pass on that model.
+
+% ---------------------------------------------------------------------------
+\section{Kinematics}
+
+\subsection{The firmware's inverse kinematics}
+With the wrist roll fixed, a top-down grasp is a two-link problem in the vertical plane through the base axis, plus the base angle. The firmware solves it with the triangle in \autoref{fig:ik}. For a wrist centre at horizontal distance $r$ and height $h$ from the shoulder,
+\begin{align}
+  l &= \sqrt{r^2 + h^2}, \qquad \varphi = \operatorname{atan2}(h, r), \\
+  \theta_1 &= \arccos\frac{L_1^2 + l^2 - L_2^2}{2 L_1 l}, \qquad
+  \theta_2 = \arccos\frac{L_1^2 + L_2^2 - l^2}{2 L_1 L_2},
+\end{align}
+where $\varphi$ is the elevation of the wrist centre, $\theta_1$ is the triangle's angle at the shoulder and $\theta_2$ is the angle between the two links. The servo angles are then
+\begin{equation}
+  \text{shoulder} = \theta_1 + \varphi, \qquad
+  \text{elbow} = 225^\circ - \theta_2, \qquad
+  \text{wrist pitch} = 180^\circ - \theta_1 - \theta_2 - \varphi .
+\end{equation}
+The upper arm points at $\theta_1 + \varphi$ above the horizontal, the forearm at $\theta_1 + \varphi - (180^\circ - \theta_2)$, and the wrist pitch subtracts that again, so the gripper always points straight down. A unit test runs this firmware IK through the URDF with the offsets of \autoref{tab:joints}: the link angles match exactly, and the gripper points straight down for every target.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{pgfpicture}
+    \renewcommand{\pu}{0.36mm}
+    % table, waist axis and the shoulder's offset a
+    \seg{-55}{-127.5}{175}{-127.5}
+    \lbl[left]{150}{-122}{\small table}
+    \dashseg{-13.9}{-127.5}{-13.9}{12}
+    \lbl[right]{-17}{-115}{\small waist axis}
+    \seg{-13.9}{0}{0}{0}
+    \lbl[top]{-7}{-3}{\small $a$}
+    % r along the horizontal, l to the wrist centre, h up to it
+    \seg{0}{0}{140}{0}
+    \lbl[top]{70}{-3}{\small $r$}
+    \begin{pgfscope}\pgfsetstrokecolor{gray}\seg{0}{0}{140}{40}\end{pgfscope}
+    \lbl{95}{21}{\small $l$}
+    \dashseg{152}{0}{152}{40}
+    \lbl[left]{156}{20}{\small $h$}
+    % angles
+    \angarc{0}{0}{0}{15.9}{40}
+    \lbl{48}{7}{\small $\varphi$}
+    \angarc{0}{0}{15.9}{69.7}{26}
+    \lbl{22}{26}{\small $\theta_1$}
+    \angarc{41.6}{112.6}{249.7}{323.6}{20}
+    \lbl{49}{89}{\small $\theta_2$}
+    % the links
+    \begin{pgfscope}
+      \pgfsetlinewidth{1.6pt}
+      \seg{0}{0}{41.6}{112.6}
+      \seg{41.6}{112.6}{140}{40}
+      \seg{140}{40}{140}{-80.1}
+    \end{pgfscope}
+    \pin{0}{0}{1.1}
+    \pin{41.6}{112.6}{1.1}
+    \pin{140}{40}{1.1}
+    \pin{140}{-80.1}{0.8}
+    \lbl[right]{14}{62}{\small $L_1$}
+    \lbl[left]{95}{84}{\small $L_2$}
+    \lbl[left]{144}{-25}{\small $d$}
+    \lbl[right]{-18}{6}{\small shoulder}
+    \lbl[left]{47}{120}{\small elbow}
+    \lbl[left]{146}{46}{\small wrist centre}
+    \lbl[left]{146}{-84}{\small TCP}
+  \end{pgfpicture}
+  \caption{The inverse kinematics in the arm's plane, drawn to scale for a TCP \qty{140}{\milli\metre} in front of the shoulder shaft and \qty{47}{\milli\metre} above the table. The firmware takes $a = 0$ and $L_1 = L_2$. The TCP also sits $s = \qty{4.5}{\milli\metre}$ out of this plane, along the shoulder axis.}
+  \label{fig:ik}
+\end{figure}
+
+\subsection{The real geometry}
+The CAD shows three things the firmware's model leaves out: the shoulder shaft sits $a = \qty{13.9}{\milli\metre}$ in front of the waist axis, the forearm from elbow to wrist centre is $L_2 = \qty{122.25}{\milli\metre}$ rather than $L_1 = \qty{120}{\milli\metre}$, and the tool centre point (TCP) is $s = \qty{4.5}{\milli\metre}$ to the side of the arm's plane. Run on the real arm, the firmware's targets land about \qty{16}{\milli\metre} off.
+
+The sorter's \code{tcp\_q()} solves the same triangle on the real geometry. For a TCP at $(x, y, z)$ in the base frame, with $d = \qty{120.1}{\milli\metre}$ from wrist centre to TCP and the shoulder shaft at height $z_s = \qty{127.5}{\milli\metre}$,
+\begin{equation}
+  \rho = \sqrt{x^2 + y^2}, \qquad
+  r = \sqrt{\rho^2 - s^2} - a, \qquad
+  h = z + d - z_s ,
+\end{equation}
+and the joint angles are
+\begin{equation}
+\begin{aligned}
+  q_\text{waist} &= \operatorname{atan2}(y, x) - \arcsin\frac{s}{\rho}, &
+  q_\text{shoulder} &= \theta_1 + \varphi - 90^\circ, &
+  q_\text{elbow} &= 180^\circ - \theta_2, \\
+  q_\text{roll} &= 0, &
+  q_\text{pitch} &= 90^\circ - \theta_1 - \theta_2 - \varphi .
+\end{aligned}
+\end{equation}
+It raises an error when a cosine leaves $[-1, 1]$ (out of reach) or a joint passes its limit. A unit test checks it against the URDF's forward kinematics: every target lands within \qty{1}{\milli\metre}, with the gripper pointing down.
+
+\subsection{What five axes can and cannot do}
+With five joints the arm cannot reach an arbitrary 6-D pose. Top-down grasps work with the wrist roll at its neutral angle, as in the firmware, but the roll turns about the forearm, so it cannot set the gripper's yaw about the vertical. That yaw follows the base angle, and a cube turned on the table is gripped across its corners if it is turned far enough. \autoref{fig:reach} shows where a cube can be picked: a half-ring whose edges are the arm's shortest and longest reach at the cube's height, cut off by the waist's \ang{\pm 90} limit.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.6\textwidth]{week4-reach-overlay.png}
+  \caption{The overhead camera's view, darkened where \code{tcp\_q()} cannot reach a cube's centre at grasp and travel height. All three cubes lie inside the bright half-ring.}
+  \label{fig:reach}
+\end{figure}
+
+% ---------------------------------------------------------------------------
+\section{Simulation and control}
+
+\subsection{Gazebo}
+The arm runs in Gazebo Jetty with the DART physics engine and the Bullet collision detector, through \code{ros\_gz\_sim} and \code{gz\_ros2\_control}, with a \qty{1}{\kilo\hertz} control loop matched to the physics step. \autoref{fig:teleop} shows the arm in RViz, posed with a slider per joint (the brief's teleoperation step), and in Gazebo.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.49\textwidth]{week2-arm-rviz-sliders.png}\hfill
+  \includegraphics[width=0.49\textwidth]{week2-arm-gazebo-cube.png}
+  \caption{Left: the arm in RViz with the Joint State Publisher's sliders. Right: the arm in Gazebo beside a test cube. This screenshot was taken in Gazebo Classic, before the move to Gazebo Jetty.}
+  \label{fig:teleop}
+\end{figure}
+
+\subsection{A servo model per joint}
+Each joint takes an effort command, and a PID turns the position error $e$ into a torque, capped at the servo's stall torque $\tau_\text{max}$ (\qty{1.0}{\newton\metre} for the MG996R, \qty{0.18}{\newton\metre} for the SG90):
+\begin{equation}
+  \tau = \operatorname{clamp}\Big(K_p e + K_i \int e \,\mathrm{d}t + K_d \dot e + k_v \dot q_\text{ref},\ \pm\tau_\text{max}\Big).
+\end{equation}
+The gains follow from the servos (\autoref{tab:gains}):
+\begin{itemize}
+  \item $K_p$ makes the servo saturate at about \ang{5} of error, so $K_p \approx \tau_\text{max} / \qty{0.087}{\radian}$, which gives 11.5 for the MG996R (rounded to 12) and 2.07 for the SG90 (rounded to 2).
+  \item $K_d \approx 2\sqrt{K_p I}$, critical damping for a joint of inertia $I$ about its axis at home: $I = \qty{1.3e-2}{\kilogram\metre\squared}$ for the shoulder, $\qty{3.5e-3}{\kilogram\metre\squared}$ for the elbow, from $\qty{3.8e-4}{\kilogram\metre\squared}$ to $\qty{1.3e-2}{\kilogram\metre\squared}$ for the waist depending on the arm's pose, $\qty{3.5e-4}{\kilogram\metre\squared}$ for the wrist pitch and $\qty{2.9e-5}{\kilogram\metre\squared}$ for the wrist roll.
+  \item $K_i$ removes the steady sag under gravity, with its integral clamped.
+  \item The velocity feed-forward $k_v = 0.05$ cancels the URDF's joint damping of \qty{0.05}{\newton\metre\second\per\radian}.
+\end{itemize}
+
+\begin{table}[htbp]
+  \centering
+  \begin{tabular}{lcccccc}
+    \toprule
+    Joint & Servo & $\tau_\text{max}$ (\unit{\newton\metre}) & $K_p$ & $K_i$ & $K_d$ & $2\sqrt{K_p I}$ \\
+    \midrule
+    waist & MG996R & 1.0 & 12 & 24 & 0.25 & 0.14 to 0.79 \\
+    shoulder & MG996R & 1.0 & 12 & 24 & 0.8 & 0.79 \\
+    elbow & MG996R & 1.0 & 12 & 24 & 0.4 & 0.41 \\
+    wrist roll & SG90 & 0.18 & 2 & 4 & 0.015 & 0.015 \\
+    wrist pitch & SG90 & 0.18 & 2 & 4 & 0.05 & 0.053 \\
+    \bottomrule
+  \end{tabular}
+  \caption{The arm's PID gains (units of \unit{\newton\metre} per \unit{\radian}, per \unit{\radian\second} and per \unit{\radian\per\second}), against the critically damped $K_d$.}
+  \label{tab:gains}
+\end{table}
+
+With these gains the joints track their targets within about \ang{0.1} in Gazebo Jetty, and the worst gravity load, the arm held level and straight forward, uses \qty{59}{\percent} of the shoulder servo's torque.
+
+\subsection{The gripper's controller}
+ROS~2 Lyrical has no gripper action controller, so the gripper is a \code{JointTrajectoryController} with its own effort PID, served on the \code{/gripper\_controller/follow\_joint\_trajectory} action. Its goal tolerance is zero, so stopping on a cube counts as success, and the sorter tells a held cube from empty jaws by the angle at which the gripper stopped (\autoref{sec:grasp}).
+
+% ---------------------------------------------------------------------------
+\section{Perception}
+
+\subsection{The camera}
+A simulated camera \qty{0.8}{\metre} above the table looks straight down at \numproduct{640 x 480} pixels with a \qty{1.0}{\radian} horizontal field of view, a focal length of 586 pixels. At the table each pixel covers about \qty{1.37}{\milli\metre}. The camera's pose is not given to the sorter: it is measured from ArUco tags, so the same code works with a real webcam mounted anywhere above the table.
+
+\subsection{ArUco tags for the camera and the bins}
+The world holds five tags from the \code{DICT\_4X4\_50} dictionary~\cite{garrido}, lying flat on the table (\autoref{fig:aruco}).
+\begin{description}
+  \item[Anchors 0 and 1] lie at measured positions, far apart. At startup \code{camera\_pose()} solves the camera's pose with OpenCV's \code{solvePnP} from their eight corners and the camera's intrinsic matrix. Two tags far apart are needed because one small tag seen face-on cannot separate a small tilt of the camera from a sideways shift.
+  \item[Tags 10, 11 and 12] give the red, green and blue bins. Each lies \qty{65}{\milli\metre} from its bin's centre along the tag's own $x$ axis, so \code{detect\_bins()} gets each bin's position and heading from its tag's corners, cast onto the table through the measured camera pose.
+\end{description}
+Corners are refined with OpenCV's AprilTag method~\cite{apriltag}. Measured on synthetic images with known answers, the sub-pixel method skewed the \qty{40}{\milli\metre} tags by \ang{2}, which is \qty{2.5}{\milli\metre} at a bin's centre, while the AprilTag method was within \ang{0.2}.
+
+The brief suggests QR codes. At this resolution a \qty{40}{\milli\metre} QR code of 21 modules gets $40 / 21 / 1.37 \approx 1.4$ pixels per module and cannot be read, while a \numproduct{4 x 4} ArUco tag, 6 cells across with its border, gets $40 / 6 / 1.37 \approx 4.9$ pixels per cell.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.7\textwidth]{week3-aruco-detection.png}
+  \caption{The five tags found in the overhead image, with the bins moved out of the world's colour order. Each bin's centre is crossed and labelled with its colour, tag ID and position.}
+  \label{fig:aruco}
+\end{figure}
+
+\subsection{Finding the cubes}
+\code{detect\_cubes()} converts the image to HSV and thresholds each colour's hue band (red wraps round zero). Each colour's own bin, found from its tag, is blanked out of that colour's mask only, so a cube already in its own bin is ignored, while one in the wrong bin stays visible. Of the remaining blobs it keeps those between half and twice a cube's expected area, and takes each blob's centroid from its image moments.
+
+\paragraph{Which height to cast to.} Each centroid is a pixel, and a pixel is a ray. It must be cast onto a plane at some height. Casting to the cube's top face is wrong away from the point under the camera, because there the blob includes the cube's near side faces as well. A cube is centrally symmetric, and under an affine projection, a close approximation here since the cube is \qty{25}{\milli\metre} against a \qty{0.8}{\metre} distance, the silhouette of a centrally symmetric solid is centrally symmetric about the image of its centre. So the blob's centroid is the image of the cube's centre, and the sorter casts it to half a cube's height. That cut the position error from \qtyrange{0.9}{2.5}{\milli\metre} to \qtyrange{0.5}{1.1}{\milli\metre}.
+
+\paragraph{Blobs that are dropped on purpose.} Every rule that drops a blob is a place a cube could hide, so each has a test with a real cube there.
+\begin{itemize}
+  \item The arm's own blue gripper, seen at home, appears as a blue blob behind the waist axis, so blue blobs with $x \le 0$ are dropped. A red or green blob there is a cube knocked behind the base, and the sorter reports it as out of reach.
+  \item A cube touching the outside of its own bin stays a separate blob, because only the bin's footprint is blanked.
+\end{itemize}
+
+\subsection{The detections image}
+Each image the sorter takes is published on \code{/overhead\_camera/detections} with every cube and bin labelled with the position found, and an arrow from the next cube to its bin (\autoref{fig:detections}). RViz shows it in a Detections panel.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.49\textwidth]{week4-detections-before.png}\hfill
+  \includegraphics[width=0.49\textwidth]{week4-detections-after.png}
+  \caption{Left: the sorter's first look, choosing the red cube first. Right: its next look, after the green cube was moved by hand while the arm was busy. It finds the cube at its new position, (171, 131)~\unit{\milli\metre}, and picks it next.}
+  \label{fig:detections}
+\end{figure}
+
+% ---------------------------------------------------------------------------
+\section{Task execution}
+
+\subsection{The sort loop}
+\code{sort\_cubes.py} repeats a short loop until the camera sees no cube left to sort:
+\begin{enumerate}
+  \item Go home and take an image. The first image also gives the camera's pose and the bins.
+  \item Find the cubes. If none is left, stop with success.
+  \item Choose a cube, and choose its bin from the cube's \emph{detected} colour alone. Nothing in the code maps a cube to a bin.
+  \item Move above the cube, descend, close the gripper, and check that it holds the cube.
+  \item Carry the cube above its bin and let go.
+\end{enumerate}
+Each move is a joint goal from \code{tcp\_q()}, sent to \code{move\_group} through its \code{move\_action} action, so MoveIt plans it with OMPL~\cite{ompl} around the ground, the bins and the other cubes. Cubes are carried at a third of the normal speed (\autoref{ch:limits}).
+
+\subsection{The planning scene}
+The sorter owns \code{move\_group}'s planning scene. At startup it clears it, detaching anything from the gripper and removing every world object, because a run that crashed mid-carry would otherwise leave a phantom cube on the gripper and every later grasp would fail to plan. It then adds the bins' walls and each cube as boxes. While carrying, it attaches the held cube to the TCP, so MoveIt keeps the cube, not just the gripper, clear of the bin walls (\autoref{fig:carry}).
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.49\textwidth]{week3-rviz-carry.png}\hfill
+  \includegraphics[width=0.49\textwidth]{week3-gazebo-sorted.png}
+  \caption{Left: RViz during a carry. The held cube (purple) is attached to the gripper, and MoveIt plans around the ground, the bins and the cubes (green). The orange arm is the planning panel's goal marker. Right: Gazebo after a run, with each cube in the bin of its colour.}
+  \label{fig:carry}
+\end{figure}
+
+\subsection{Checking the grasp and recovering}
+\label{sec:grasp}
+After closing, the sorter reads \code{gripper\_joint}. Empty jaws close to about zero, and a \qty{25}{\milli\metre} cube stops them at \qty{0.445}{\radian}, so a threshold of \qty{0.30}{\radian} tells the two apart. A unit test checks that the threshold lies between them, using the jaws' collision boxes. On a miss, for example when a jaw lands on the corner of a turned cube, the sorter removes that cube from the planning scene (MoveIt will not plan a move that starts inside an object) and looks again. Picks are ordered by how often each colour has been missed, so one cube that cannot be picked does not use up every cycle.
+
+\subsection{Failing loudly}
+A sorter that exits with success while a cube is unsorted is worse than one that fails. So \code{sort\_cubes.py} exits with an error when a bin is missing or out of reach, when a cube lies out of reach, when cubes are left after six cycles, and when a bin already holds a cube of another colour. That last rule came from a test run in which a cube dropped onto one lying in the wrong bin hid it from the camera, and the run reported success.
+
+% ---------------------------------------------------------------------------
+\section{Testing and results}
+
+\subsection{Test layers}
+The code was written test-first: each test was seen failing before the code that passes it.
+\begin{description}
+  \item[Unit tests] (45, about a second, \code{colcon test}). The URDF against the firmware IK, \code{tcp\_q()} against the URDF, the grasp threshold against the jaw geometry, and \code{detect\_cubes()}, \code{camera\_pose()} and \code{detect\_bins()} on synthetic images, with the tags warped in through a camera looking straight down and one tilted \ang{10}, and bins at poses unlike the world's.
+  \item[Physics checks] (\code{sim\_check.py}, 20 checks, about \qty{3}{\minute}). Against a running simulation: the arm holds still at home, sweeps each joint to \qty{80}{\percent} of its limits, holds the worst gravity loads, reaches the firmware's targets with the gripper down, opens and closes the gripper with the jaws upright, and lifts a cube \qty{6}{\centi\metre} with at most \ang{5} of tilt.
+  \item[End-to-end check] (\code{sort\_check.py}, 14 checks, about a minute). It scatters the cubes at random spots in reach, turned \ang{0}, \ang{25} and \ang{45} from square, and checks that the camera finds each within \qty{1.5}{\milli\metre} of where Gazebo put it. It then moves the bins into a different colour order, leaves the stale objects of a crashed run in MoveIt, runs the sorter, and checks with Gazebo's ground truth that every cube lies inside the bin of its colour. Finally it puts a cube out of reach and checks that the sorter fails.
+\end{description}
+
+\subsection{Testing the test}
+A test of ``nothing is hardcoded'' should fail a sorter that hardcodes something. So I made a copy of the sorter that used the world file's cube positions instead of the camera. On seed 4, \code{sort\_check.py} failed it 9 of 14: it closed its jaws on empty spots six times, left every cube outside its bin, and did not report the cube put out of reach.
+
+\subsection{Results}
+\autoref{tab:results} collects the measurements, each with when it was made. The last block was run on 25 November 2026 exactly as a new user would run it: a fresh clone with no meshes, and a Docker image built from scratch that day.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \begin{tabular}{p{0.52\textwidth}p{0.22\textwidth}l}
+    \toprule
+    Measurement & Result & When \\
+    \midrule
+    TCP from \code{tcp\_q()}, against the URDF & within \qty{1}{\milli\metre} & unit test \\
+    TCP from the firmware IK, on the real geometry & about \qty{16}{\milli\metre} off & week 2 \\
+    Bins from the tags, against Gazebo & \qty{1.2}{\milli\metre}, \ang{0.2} & week 3 \\
+    Cubes from the camera, against Gazebo (15 cases) & within \qty{1.1}{\milli\metre} & 2026-11-25 \\
+    Sorted cubes, from their bin's centre & within \qty{14}{\milli\metre} & 2026-11-25 \\
+    \code{sort\_check.py}, seeds 1 to 5 & 14/14 each & 2026-11-25 \\
+    Sorter with hardcoded cube positions, seed 4 & 9/14 & 2026-11-25 \\
+    \code{sim\_check.py} cube lift, 10 runs & 9 passes & 2026-11-22 \\
+    \midrule
+    Fresh clone: \code{colcon test} & 45 passed & 2026-11-25 \\
+    Fresh clone: demo, with the GPU & sorted in \qty{50}{\second} & 2026-11-25 \\
+    Fresh clone: demo, software rendering & sorted in \qty{51}{\second} & 2026-11-25 \\
+    Fresh clone: red and blue bins swapped & sorted & 2026-11-25 \\
+    Fresh clone: \code{sort\_check.py} seed 1 & 14/14 & 2026-11-25 \\
+    \bottomrule
+  \end{tabular}
+  \caption{Measured results, dated where the log records the day. Seed 5 of \code{sort\_check.py} failed 10/14 in an earlier run the same day, when a cube left the jaws mid-carry (\autoref{ch:limits}).}
+  \label{tab:results}
+\end{table}
+
+% ---------------------------------------------------------------------------
+\section{Limitations and future work}
+\label{ch:limits}
+
+\subsection{Known limitations}
+\begin{description}
+  \item[A held cube can move in the jaws.] The right finger, rockers and jaws follow the left crank through a very stiff velocity servo, and during fast arm moves it chatters against the force-limited left finger. That walked a held cube along the jaws (\qty{11}{\milli\metre} in one fast swing), so the sorter carries cubes at a third of its normal speed. Even then a cube can rotate in the jaws during a carry (up to \ang{49} measured) and roll up to \qty{15}{\milli\metre} on landing, close to the bins' \qty{14.5}{\milli\metre} margin, and once a cube flew out of the jaws mid-swing. Measurement ruled out the mimic joints giving way (they track within \qty{1}{\milli\radian}) and the cube's contact stiffness. A separate effort PID per finger made carries stable, but the fingers then closed unevenly and shoved the cube sideways.
+  \item[Turned cubes have little clearance.] A cube turned \ang{45} is \qty{35.4}{\milli\metre} across its corners, against \qty{37.1}{\milli\metre} between the open jaws, so a jaw clears it by only \qty{0.85}{\milli\metre} a side. A jaw can land on a corner and knock the cube, sometimes out of reach. A 5-axis arm cannot turn its gripper to match.
+  \item[The cube lift is noisy.] \code{sim\_check.py}'s lift fails about one run in ten. Three runs once suggested that gripping lower fixed it, and ten alternating runs of each showed that was chance. Grip changes are now judged on about ten runs each.
+  \item[Simulation only.] Nothing has run on the real arm yet.
+\end{description}
+
+\subsection{Future work}
+\begin{itemize}
+  \item Find the cause of the cube moving in the jaws, starting with the stiffness of the mimic servo, and then raise the carry speed.
+  \item Run the sort on the real arm: calibrate a USB webcam, give the STM32 firmware a UART command mode, and write a ros2\_control hardware interface that sends it the joint angles. The vision already needs only the two anchor tags to find a camera mounted anywhere.
+  \item On the real arm, check what the model assumes: the direction of the wrist roll servo, the ratio from gripper servo angle to jaw opening, and how far the real jaws turn as they open.
+  \item Record a demonstration video.
+\end{itemize}
+
+% ---------------------------------------------------------------------------
+\section{Conclusion}
+The project meets the brief and its optional extra in simulation. A model of a real 5-axis arm, checked against its own firmware, sorts three coloured cubes into bins of matching colour in Gazebo. The camera is the only source of cube positions, the cube's detected colour alone chooses the bin, and the bins and the camera's pose are found from ArUco tags. MoveIt plans each move around the bins with the held cube attached. The automated end-to-end test scatters and turns the cubes and swaps the bins, passed on five random layouts, and fails a sorter with hardcoded positions.
+
+The brief's requirements map to the project as follows.
+\begin{center}
+  \begin{tabular}{p{0.38\textwidth}p{0.52\textwidth}}
+    \toprule
+    Brief & Where it is met \\
+    \midrule
+    Three bins, one per colour, and three cubes & \code{worlds/sort.world} \\
+    URDF model of the arm & generated from the CAD, checked against the firmware IK \\
+    Pick and place by detected colour, no hardcoding & \code{sort\_cubes.py}, tested by \code{sort\_check.py} and the hardcoded copy \\
+    Optional: bins found from visual markers & ArUco tags, \code{detect\_bins()} and \code{camera\_pose()} \\
+    Without collision & MoveIt plans around the bins, cubes and ground \\
+    \bottomrule
+  \end{tabular}
+\end{center}
+
+The work also taught a way of working: check a model against code that is known to work, measure before fixing, judge a noisy simulation on enough runs, and test the tests by breaking the code on purpose.
+
+% ---------------------------------------------------------------------------
+{\raggedright
+\begin{thebibliography}{99}
+\bibitem{cults} ``Brazo rob\'otico Arduino DIY con control de smartphone 2023'', Cults3D. \url{https://cults3d.com/en/3d-model/gadget/brazo-robotico-arduino-diy-con-control-de-smartphone-2023}
+\bibitem{firstarm} D. Chang Gum Wai, \emph{my-first-robotic-arm}: STM32 firmware and inverse kinematics for the physical arm, 2025. \url{https://github.com/ThisNotDavid/my-first-robotic-arm}
+\bibitem{fusionexporter} L. Joseph, \emph{fusion360-urdf-ros2}: Autodesk Fusion~360 to URDF for ROS~2, 2024. \url{https://github.com/runtimerobotics/fusion360-urdf-ros2}
+\bibitem{ros2} S. Macenski, T. Foote, B. Gerkey, C. Lalancette and W. Woodall, ``Robot Operating System 2: Design, architecture, and uses in the wild'', \emph{Science Robotics}, vol.~7, no.~66, art.~eabm6074, 2022.
+\bibitem{rosreleases} ROS~2 documentation, ``Distributions''. \url{https://docs.ros.org/en/rolling/Releases.html}
+\bibitem{moveit} MoveIt 2 documentation. \url{https://moveit.picknik.ai}
+\bibitem{ompl} I. A. \c{S}ucan, M. Moll and L. E. Kavraki, ``The Open Motion Planning Library'', \emph{IEEE Robotics \& Automation Magazine}, vol.~19, no.~4, pp.~72--82, 2012.
+\bibitem{gazebo} Gazebo documentation. \url{https://gazebosim.org}
+\bibitem{gzclassic} Gazebo documentation, ``Installing Gazebo11 side by side with new Gazebo''. \url{https://gazebosim.org/docs/latest/install_gz11_side_by_side/}
+\bibitem{garrido} S. Garrido-Jurado, R. Mu\~noz-Salinas, F. J. Madrid-Cuevas and M. J. Mar\'in-Jim\'enez, ``Automatic generation and detection of highly reliable fiducial markers under occlusion'', \emph{Pattern Recognition}, vol.~47, no.~6, pp.~2280--2292, 2014.
+\bibitem{apriltag} J. Wang and E. Olson, ``AprilTag 2: Efficient and robust fiducial detection'', in \emph{Proc. IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS)}, pp.~4193--4198, 2016.
+\bibitem{ros2control} ros2\_control documentation. \url{https://control.ros.org}
+\end{thebibliography}
+}
+
+% ---------------------------------------------------------------------------
+\appendix
+\section{Running the project}
+\label{app:run}
+The repository's README has the full installation. In short, on a Linux machine with Docker:
+\begin{verbatim}
+git clone https://github.com/ThisNotDavid/airost-arm-sorting.git
+cd airost-arm-sorting
+./docker/run.sh                 # builds the image on first run
+colcon build && source install/setup.bash
+\end{verbatim}
+Then, in three terminals, each opened with \code{./docker/run.sh}:
+\begin{verbatim}
+ros2 launch fabri_arm_description sim.launch.py world:=sort
+ros2 launch fabri_arm_moveit_config move_group.launch.py
+ros2 run fabri_arm_description sort_cubes.py
+\end{verbatim}
+With the first two running, this runs the end-to-end check:
+\begin{verbatim}
+ros2 run fabri_arm_description sort_check.py 1
+\end{verbatim} The repository is at \repo, and its weekly progress log is \code{docs/weekly-progress.md}.
+
+\end{document}

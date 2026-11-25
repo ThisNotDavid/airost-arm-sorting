@@ -2,7 +2,7 @@
 
 A simulated 5-axis robotic arm in ROS 2 that detects the colour of a cube (red, green or blue) and places it in the matching bin, without hardcoding which cube goes where. The arm is an open-source design that I have also built and programmed on real hardware (see [Arm model](#arm-model)).
 
-AIROST 26/27 internship, IoT/ROS track.
+AIROST 26/27 internship, IoT/ROS track. The final report is [docs/report/report.pdf](docs/report/report.pdf).
 
 ## Repository layout
 

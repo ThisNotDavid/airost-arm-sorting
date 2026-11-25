@@ -21,3 +21,11 @@ cad/*.f3z
 src/fabri_arm_description/meshes/*.[sS][tT][lL]
 /robotic_arm_description.zip
 /airost.zip
+
+# LaTeX build files (docs/report, built with latexmk)
+docs/report/*.aux
+docs/report/*.fdb_latexmk
+docs/report/*.fls
+docs/report/*.log
+docs/report/*.out
+docs/report/*.toc
