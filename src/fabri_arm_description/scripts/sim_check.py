@@ -33,10 +33,9 @@ from tf2_ros import Buffer, TransformListener
 from trajectory_msgs.msg import JointTrajectoryPoint
 from urdf_parser_py.urdf import URDF
 
-from sort_cubes import CLOSED, HOLD_MIN
+from sort_cubes import CLOSED, CUBE, DEG, HOLD_MIN
 
 ARM = ['waist_joint', 'shoulder_joint', 'elbow_joint', 'wrist_roll_joint', 'wrist_pitch_joint']
-DEG = math.pi / 180
 
 # Firmware IK, moveToPos() in my-first-robotic-arm codes/servo.c (as in test/test_firmware_fk.py)
 LINK = 12.0  # cm, upper arm and forearm
@@ -45,7 +44,6 @@ OFFSET = {'waist_joint': 90, 'shoulder_joint': 90, 'elbow_joint': 45, 'wrist_pit
 # fingertips (13 cm below the wrist when pointing down) stay clear of the ground
 TARGETS = [(0, 15, 5), (15, 0, 5), (-10, 10, 4), (10, 12, 3), (0, 18, 10)]
 
-CUBE = 0.025               # m, side
 CUBE_MASS = 0.019          # kg, solid PLA
 CUBE_AZIMUTH = 17.5 * DEG  # midway between the base legs at -20° and 55°
 CUBE_REACH = 13.0          # cm, wrist centre in front of the shoulder

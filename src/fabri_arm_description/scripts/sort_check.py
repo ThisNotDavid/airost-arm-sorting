@@ -27,8 +27,8 @@ from moveit_msgs.msg import RobotState
 from moveit_msgs.srv import GetStateValidity
 from sensor_msgs.msg import JointState
 
-from sim_check import ARM, CUBE, DEG, Checker
-from sort_cubes import BIN_HEIGHT, BIN_SIZE, BIN_WALL, Sorter, box, camera_pose, detect_cubes
+from sim_check import ARM, Checker
+from sort_cubes import BIN_HEIGHT, BIN_SIZE, BIN_WALL, CUBE, DEG, Sorter, box, camera_pose, detect_cubes
 
 COLOURS = ['red', 'green', 'blue']
 LANE = 20 * DEG                 # azimuth of the out-of-reach cube in check 6, clear of the legs and bins
