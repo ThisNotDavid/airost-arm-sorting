@@ -242,7 +242,7 @@ The upper arm points at $\theta_1 + \varphi$ above the horizontal, the forearm a
 \end{figure}
 
 \subsection{The real geometry}
-The CAD shows three things the firmware's model leaves out: the shoulder shaft sits $a = \qty{13.9}{\milli\metre}$ in front of the waist axis, the forearm from elbow to wrist centre is $L_2 = \qty{122.25}{\milli\metre}$ rather than $L_1 = \qty{120}{\milli\metre}$, and the tool centre point (TCP) is $s = \qty{4.5}{\milli\metre}$ to the side of the arm's plane. Run on the real arm, the firmware's targets land about \qty{16}{\milli\metre} off.
+The CAD shows three things the firmware's model leaves out: the shoulder shaft sits $a = \qty{13.9}{\milli\metre}$ in front of the waist axis, the forearm from elbow to wrist centre is $L_2 = \qty{122.25}{\milli\metre}$ rather than $L_1 = \qty{120}{\milli\metre}$, and the tool centre point (TCP) is $s = \qty{4.5}{\milli\metre}$ to the side of the arm's plane. On this geometry, the firmware's targets land about \qty{16}{\milli\metre} off.
 
 The sorter's \code{tcp\_q()} solves the same triangle on the real geometry. For a TCP at $(x, y, z)$ in the base frame, with $d = \qty{120.1}{\milli\metre}$ from wrist centre to TCP and the shoulder shaft at height $z_s = \qty{127.5}{\milli\metre}$,
 \begin{equation}
@@ -400,13 +400,13 @@ A sorter that exits with success while a cube is unsorted is worse than one that
 \subsection{Test layers}
 The code was written test-first: each test was seen failing before the code that passes it.
 \begin{description}
-  \item[Unit tests] (45, about a second, \code{colcon test}). The URDF against the firmware IK, \code{tcp\_q()} and its joint limits against the URDF, the grasp threshold against the jaw geometry, the rule against dropping a cube into a bin that holds another colour, and \code{detect\_cubes()}, \code{camera\_pose()} and \code{detect\_bins()} on synthetic images, with the tags warped in through a camera looking straight down and one tilted \ang{10}, and bins at poses unlike the world's.
+  \item[Unit tests] (45, about a second, \code{colcon test}, whose summary counts 47 because it adds an entry per test file). The URDF against the firmware IK, \code{tcp\_q()} and its joint limits against the URDF, the grasp threshold against the jaw geometry, the rule against dropping a cube into a bin that holds another colour, and \code{detect\_cubes()}, \code{camera\_pose()} and \code{detect\_bins()} on synthetic images, with the tags warped in through a camera looking straight down and one tilted \ang{10}, and bins at poses unlike the world's.
   \item[Physics checks] (\code{sim\_check.py}, 20 checks, about \qty{3}{\minute}). Against a running simulation: the arm holds still at home, sweeps each joint to \qty{80}{\percent} of its limits, holds the worst gravity loads, reaches the firmware's targets with the gripper down, opens and closes the gripper with the jaws upright, and lifts a cube \qty{6}{\centi\metre} with at most \ang{5} of tilt.
   \item[End-to-end check] (\code{sort\_check.py}, 14 checks, about a minute). It scatters the cubes at random spots in reach, turned \ang{0}, \ang{25} and \ang{45} from square, and checks that the camera finds each within \qty{1.5}{\milli\metre} of where Gazebo put it. It then moves the bins into a different colour order, leaves the stale objects of a crashed run in MoveIt, runs the sorter, and checks with Gazebo's ground truth that every cube lies inside the bin of its colour. Finally it puts a cube out of reach and checks that the sorter fails.
 \end{description}
 
 \subsection{Testing the test}
-A test of ``nothing is hardcoded'' should fail a sorter that hardcodes something. So I made a copy of the sorter that used the world file's cube positions instead of the camera. On seed 4, \code{sort\_check.py} failed it 9 of 14: it closed its jaws on empty spots six times, left every cube outside its bin, and did not report the cube put out of reach.
+A test of ``nothing is hardcoded'' should fail a sorter that hardcodes something. So I made a copy of the sorter that used the world file's cube positions instead of the camera. On seed 4 it passed only 9 of \code{sort\_check.py}'s 14 checks: it closed its jaws on empty spots six times, left every cube outside its bin, and did not report the cube put out of reach.
 
 \subsection{Results}
 \autoref{tab:results} collects the measurements, each with when it was made. The last block was run on 25 November 2026 exactly as a new user would run it: a fresh clone with no meshes, and a Docker image built from scratch that day.
@@ -425,7 +425,7 @@ A test of ``nothing is hardcoded'' should fail a sorter that hardcodes something
     Sorted cubes, from their bin's centre & within \qty{14}{\milli\metre} & 2026-11-25 \\
     \code{sort\_check.py}, seeds 1 to 5 & 14/14 each & 2026-11-25 \\
     Sorter with hardcoded cube positions, seed 4 & 9/14 & 2026-11-25 \\
-    \code{sim\_check.py} cube lift, 10 runs & 9 passes & 2026-11-22 \\
+    \code{sim\_check.py} cube lift, 10 runs, gripped at the centre & 8 passes & 2026-11-22 \\
     \midrule
     Fresh clone: \code{colcon test} & all 45 passed & 2026-11-25 \\
     Fresh clone: demo, with the GPU & sorted in \qty{50}{\second} & 2026-11-25 \\
@@ -445,7 +445,7 @@ A test of ``nothing is hardcoded'' should fail a sorter that hardcodes something
 \begin{description}
   \item[A held cube can move in the jaws.] The right finger, rockers and jaws follow the left crank through a very stiff velocity servo, and during fast arm moves it chatters against the force-limited left finger. That walked a held cube along the jaws (\qty{11}{\milli\metre} in one fast swing), so the sorter carries cubes at a third of its normal speed. Even then a cube can rotate in the jaws during a carry (up to \ang{49} measured) and roll up to \qty{15}{\milli\metre} on landing, close to the bins' \qty{14.5}{\milli\metre} margin, and once a cube flew out of the jaws mid-swing. Measurement ruled out the mimic joints giving way (they track within \qty{1}{\milli\radian}) and the cube's contact stiffness. A separate effort PID per finger made carries stable, but the fingers then closed unevenly and shoved the cube sideways.
   \item[Turned cubes have little clearance.] A cube turned \ang{45} is \qty{35.4}{\milli\metre} across its corners, against \qty{37.1}{\milli\metre} between the open jaws, so a jaw clears it by only \qty{0.85}{\milli\metre} a side. A jaw can land on a corner and knock the cube, sometimes out of reach. A 5-axis arm cannot turn its gripper to match.
-  \item[The cube lift is noisy.] \code{sim\_check.py}'s lift fails about one run in ten. Three runs once suggested that gripping lower fixed it, and ten alternating runs of each showed that was chance. Grip changes are now judged on about ten runs each.
+  \item[The cube lift is noisy.] \code{sim\_check.py}'s lift failed 2 of 10 runs gripped at the cube's centre, as the sorter grips. Three runs once suggested that gripping \qty{6}{\milli\metre} lower fixed it, and ten alternating runs of each (9 passes against 8) showed that was chance. Grip changes are now judged on about ten runs each.
   \item[Simulation only.] Nothing has run on the real arm yet.
 \end{description}
 

@@ -260,7 +260,7 @@ Gazebo (Jetty, DART physics) opens with the arm at its home pose. Every joint is
 - It holds the worst gravity loads (arm level forward uses 59 % of the shoulder servo).
 - It reaches the firmware's IK targets with the gripper pointing down.
 - It opens and closes the gripper with the jaws upright.
-- It picks a 25 mm cube off the ground, gripped the way `sort_cubes.py` grips, and holds it 6 cm up, nearly flat (the check allows 5° of tilt). This check is flaky: it passes about 9 runs in 10, and in a failed run the cube tilts up to 25° or slides down the jaws.
+- It picks a 25 mm cube off the ground, gripped the way `sort_cubes.py` grips, and holds it 6 cm up, nearly flat (the check allows 5° of tilt). This check is flaky: it passed 8 runs in 10, and in a failed run the cube tilts up to 25° or slides down the jaws.
 
 ### How the sorter works
 
