@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
-from sort_cubes import (ANCHOR_SIZE, ANCHORS, BIN_MARKERS, BIN_TAG_SIZE, CUBE, MARKERS,  # noqa: E402
+from sort_cubes import (ANCHOR_SIZE, ANCHORS, BIN_HEIGHT, BIN_MARKERS, BIN_TAG_SIZE, CUBE, MARKERS,  # noqa: E402
                         TAG_OFFSET, camera_pose, detect_bins, detect_cubes, pixels, table_points, tag_corners)
 
 F = 320 / math.tan(0.5)
@@ -179,6 +179,30 @@ def test_ignores_bins_sorted_cubes_and_large_blobs():
 def test_blob_behind_the_waist_axis_is_the_arms_gripper():
     # At home the blue gripper is far above the base, so it projects behind it: v = 400 is x = -0.09 m
     assert detect_cubes(image(cube(320, 400, BLUE)), STRAIGHT) == []
+
+
+def test_a_red_blob_behind_the_waist_axis_is_a_cube():
+    # Only the gripper is blue, so a red cube knocked behind the base must be reported, not dropped
+    [(colour, x, _)] = detect_cubes(image(cube(320, 400, RED)), STRAIGHT)
+    assert colour == 'red' and x < 0
+
+
+def test_a_cube_touching_its_bin_is_found():
+    # The 46 px square is a 60 mm bin's wall tops (0.77 m from the camera), so its pose is known
+    [(bx, by)] = table_points(STRAIGHT, [(200, 200)], BIN_HEIGHT)
+
+    def walls(bgr):
+        return (200, 200, 46, bgr), (200, 200, 40, GROUND)
+
+    red_bin = {'red': (bx, by, 0.0)}
+    [(colour, x, y)] = detect_cubes(image(*walls(RED), cube(232, 200, RED)), STRAIGHT, red_bin)
+    assert colour == 'red'
+    # The blanked walls include their near face, which hides the strip of the cube in front of it
+    assert (x, y) == pytest.approx(tuple(table_points(STRAIGHT, [(232, 200)], CUBE / 2)[0]), abs=0.005)
+    assert detect_cubes(image(*walls(RED), cube(200, 200, RED)), STRAIGHT, red_bin) == []  # sorted
+    # A bin is blanked in its own colour only, so a cube in the wrong bin stays in view
+    [(colour, _, _)] = detect_cubes(image(*walls(BLUE), cube(200, 200, RED)), STRAIGHT, {'blue': (bx, by, 0.0)})
+    assert colour == 'red'
 
 
 def test_empty_image():

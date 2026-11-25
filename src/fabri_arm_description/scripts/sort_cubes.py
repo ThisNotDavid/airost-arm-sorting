@@ -156,13 +156,14 @@ def pixels(cam, points):
     return cv2.projectPoints(np.asarray(points, float), cv2.Rodrigues(r)[0], -r @ c, k, d)[0].reshape(-1, 2)
 
 
-def detect_cubes(bgr, cam):
+def detect_cubes(bgr, cam, bins=None):
     """Cubes the overhead camera sees, as (colour, x, y) of each centre in base_link (m).
 
-    cam is camera_pose()'s. Only blobs about the size of a cube's top face count: bins are bigger,
-    and a cube already in its bin lies inside the bin's outline. The arm's blue gripper, seen from
-    above at home, can pass too. Being much closer to the camera, it maps to a point behind the
-    waist axis (about x = -0.1 m), where no cube or bin is, so blobs there are dropped.
+    cam is camera_pose()'s and bins detect_bins()'s. Each bin is blanked out of its own colour's
+    mask, so a cube already in its bin is not reported and one touching it outside stays a blob of
+    its own. Only blobs about the size of a cube's top face count. The arm's blue gripper, seen
+    from above at home, can pass too. Being much closer to the camera, it maps to a point behind
+    the waist axis (about x = -0.1 m), where no cube or bin is, so blue blobs there are dropped.
     """
     area = (CUBE * cam[0][0, 0] / (cam[3][2] - CUBE)) ** 2  # px, a cube's top face
     hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
@@ -171,15 +172,21 @@ def detect_cubes(bgr, cam):
         mask = np.zeros(hsv.shape[:2], np.uint8)
         for lo, hi in bands:
             mask |= cv2.inRange(hsv, (lo, 100, 50), (hi, 255, 255))
+        if bins and colour in bins:
+            # Walls from floor to top, 2 mm wider, so no sliver of wall joins a touching cube to the bin. That
+            # also hides the strip of the cube in front of the wall, so its centre comes out up to 4 mm out.
+            foot = tag_corners(*bins[colour], BIN_SIZE + 0.004)
+            hull = cv2.convexHull(np.round(pixels(cam, np.vstack([foot, foot + (0, 0, BIN_HEIGHT)]))).astype(np.int32))
+            cv2.fillConvexPoly(mask, hull, 0)
         for contour in cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]:
             m = cv2.moments(contour)
             if 0.5 * area <= m['m00'] <= 2 * area:
                 # Off the nadir the blob takes in the near side faces too. A cube is centrally symmetric, so
                 # the outline's centroid is the image of its centre, half a cube up, not of its top face.
                 [(x, y)] = table_points(cam, [(m['m10'] / m['m00'], m['m01'] / m['m00'])], CUBE / 2)
-                # shortcut: anything behind the waist axis is taken to be the arm's own gripper, so a cube
-                # knocked behind the base goes unreported. Mask the gripper's spot in the home image to upgrade.
-                if x > 0:
+                # shortcut: a blue blob behind the waist axis is taken to be the arm's own gripper, so a blue
+                # cube knocked behind the base goes unreported. Mask the gripper's spot in the home image to upgrade.
+                if x > 0 or colour != 'blue':
                     found.append((colour, float(x), float(y)))
     return found
 
@@ -390,7 +397,7 @@ class Sorter(Node):
                 return False
             seen, missed = [], []
             view = self.look()
-            found = detect_cubes(view, cam)
+            found = detect_cubes(view, cam, bins)
             for colour, x, y in found:
                 try:
                     tcp_q(x, y, CUBE / 2), tcp_q(x, y, ABOVE)
