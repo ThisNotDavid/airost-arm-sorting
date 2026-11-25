@@ -31,7 +31,8 @@ xhost +SI:localuser:"$(id -un)" >/dev/null
 
 # Without the NVIDIA Container Toolkit, --gpus fails, so Mesa renders in software instead
 GPU=()
-if docker info 2>/dev/null | grep -q nvidia; then
+if docker info 2>/dev/null | grep -q nvidia
+then
   GPU=(--gpus all -e NVIDIA_DRIVER_CAPABILITIES=all -e __NV_PRIME_RENDER_OFFLOAD=1 -e __GLX_VENDOR_LIBRARY_NAME=nvidia)
 fi
 
