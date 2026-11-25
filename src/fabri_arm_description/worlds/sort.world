@@ -186,6 +186,71 @@
     </model>
 
     <!-- Overhead camera, straight down: image up is +x and image right is -y -->
+    <!--
+      Where a cube can be picked: tcp_q() reaches it at grasp and travel height, as sort_cubes.py
+      requires. Only for the Gazebo view: visibility flag bit 1, which the overhead camera's mask
+      leaves out, so detection never sees it. No collision.
+      shortcut: points copied from tcp_q()'s reach, regenerate them if the IK or joint limits change.
+    -->
+    <model name="reach_area">
+      <static>true</static>
+      <pose>0 0 0.0005 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><polyline>
+            <point>0.0050 -0.2310</point>
+            <point>0.0050 -0.1070</point>
+            <point>0.0180 -0.1060</point>
+            <point>0.0340 -0.1020</point>
+            <point>0.0520 -0.0940</point>
+            <point>0.0680 -0.0830</point>
+            <point>0.0830 -0.0680</point>
+            <point>0.0940 -0.0520</point>
+            <point>0.1020 -0.0340</point>
+            <point>0.1070 -0.0110</point>
+            <point>0.1070 0.0110</point>
+            <point>0.1020 0.0340</point>
+            <point>0.0940 0.0520</point>
+            <point>0.0830 0.0680</point>
+            <point>0.0680 0.0830</point>
+            <point>0.0440 0.0980</point>
+            <point>0.0180 0.1060</point>
+            <point>-0.0040 0.1070</point>
+            <point>-0.0040 0.2310</point>
+            <point>0.0180 0.2310</point>
+            <point>0.0410 0.2280</point>
+            <point>0.0630 0.2230</point>
+            <point>0.0890 0.2140</point>
+            <point>0.1100 0.2040</point>
+            <point>0.1460 0.1800</point>
+            <point>0.1800 0.1460</point>
+            <point>0.2040 0.1100</point>
+            <point>0.2140 0.0890</point>
+            <point>0.2230 0.0630</point>
+            <point>0.2280 0.0410</point>
+            <point>0.2310 0.0180</point>
+            <point>0.2310 -0.0180</point>
+            <point>0.2280 -0.0410</point>
+            <point>0.2230 -0.0630</point>
+            <point>0.2100 -0.0980</point>
+            <point>0.1890 -0.1340</point>
+            <point>0.1740 -0.1530</point>
+            <point>0.1530 -0.1740</point>
+            <point>0.1220 -0.1970</point>
+            <point>0.0840 -0.2160</point>
+            <point>0.0630 -0.2230</point>
+            <point>0.0410 -0.2280</point>
+            <point>0.0180 -0.2310</point>
+            <height>0.0005</height>
+          </polyline></geometry>
+          <transparency>0.6</transparency>
+          <cast_shadows>false</cast_shadows>
+          <visibility_flags>2</visibility_flags>
+          <material><ambient>0.9 0.8 0.1 1</ambient><diffuse>0.9 0.8 0.1 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
     <model name="overhead_camera">
       <static>true</static>
       <pose>0.12 -0.07 0.8 0 1.5707963 0</pose>
@@ -211,6 +276,7 @@
           <camera>
             <camera_info_topic>overhead_camera/camera_info</camera_info_topic>
             <horizontal_fov>1.0</horizontal_fov>
+            <visibility_mask>4294967293</visibility_mask>  <!-- all but bit 1: not reach_area -->
             <image><width>640</width><height>480</height><format>R8G8B8</format></image>
             <clip><near>0.05</near><far>3</far></clip>
           </camera>
