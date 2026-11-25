@@ -190,6 +190,20 @@
       <static>true</static>
       <pose>0.12 -0.07 0.8 0 1.5707963 0</pose>
       <link name="link">
+        <!-- Only for the Gazebo view: within the 0.05 m near clip, so the camera never sees itself,
+             and casting no shadow on the table it watches. The link looks along its +x, down. -->
+        <visual name="body">
+          <pose>-0.02 0 0 0 0 0</pose>
+          <geometry><box><size>0.03 0.06 0.04</size></box></geometry>
+          <cast_shadows>false</cast_shadows>
+          <material><ambient>0.2 0.2 0.2 1</ambient><diffuse>0.2 0.2 0.2 1</diffuse></material>
+        </visual>
+        <visual name="lens">
+          <pose>0.0 0 0 0 1.5707963 0</pose>
+          <geometry><cylinder><radius>0.012</radius><length>0.02</length></cylinder></geometry>
+          <cast_shadows>false</cast_shadows>
+          <material><ambient>0.02 0.02 0.02 1</ambient><diffuse>0.02 0.02 0.02 1</diffuse></material>
+        </visual>
         <sensor name="camera" type="camera">
           <topic>overhead_camera/image_raw</topic>
           <update_rate>5</update_rate>
