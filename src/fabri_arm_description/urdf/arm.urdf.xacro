@@ -1,47 +1,11 @@
 <?xml version="1.0"?>
-<!--
-  Fabri Creator 4.0 arm (Cults3D "Brazo robótico Arduino DIY con control de smartphone 2023"):
-  5 rotary joints plus a gripper. The physical build and its firmware IK are in
-  https://github.com/ThisNotDavid/my-first-robotic-arm (codes/servo.c).
-
-  Geometry, masses and meshes come from the Fusion 360 file through robotic_arm_description.zip.
-  scripts/cad_to_home.py turns that into the generated block below. Don't edit the block by
-  hand. Re-run the script instead.
-
-  URDF zero is the firmware home pose: base facing +X, upper arm and forearm straight up, wrist
-  roll neutral, gripper in line with the forearm and pointing up, jaws closed. Every link frame
-  sits on the shaft of the servo that drives it and lines up with base_link in that pose.
-
-  Servo to URDF angle: q = servo - offset. Each axis is set so that a positive q turns the same
-  way as a rising servo angle.
-
-    joint        servo   offset   q range        from servo.c
-    waist        0       90°      -90° .. 90°    home 90°, b = atan2(y, x)
-    shoulder     1       90°      -90° .. 90°    servo = theta1 + phi = upper-arm elevation
-    elbow        2       45°      -45° .. 135°   servo = 225° - theta2, straight arm theta2 = 180°
-    wrist_roll   3       90°      -90° .. 90°    held at 90° in the firmware, direction not checked
-    wrist_pitch  4       90°      -90° .. 90°    servo 90° assumed = gripper in line with forearm
-    gripper      5       0°       crank angle    0 = closed, 0.72 rad ≈ 41 mm between jaws, servo ratio TBD
-
-  Each finger is a 4-bar linkage (crank on the gear, rocker, jaw), so the jaws stay within 4° of
-  upright. The rocker and jaw follow the gear through mimic joints, in RViz and in Gazebo, where
-  gz_ros2_control drives them. The jaw is kept parallel (rigid contacts need flat pads) and the
-  rocker is a linear fit to the 4-bar.
-
-  The wrist roll turns about the forearm and the wrist pitch comes after it. With the offsets
-  above the firmware IK always gives a gripper elevation of -90°, so the gripper points straight
-  down for every target (test/test_firmware_fk.py).
--->
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="fabri_arm">
 
-  <!-- The STLs are git-ignored (CAD licence). Without them, visuals and collisions use boxes. -->
   <xacro:arg name="use_meshes" default="true"/>
-  <!-- Gazebo (gz-sim): ros2_control, controller plugin, friction (sim.launch.py sets it) -->
   <xacro:arg name="sim" default="false"/>
 
   <xacro:property name="deg" value="${pi / 180}"/>
 
-  <!-- Joint limits (rad) from the servo ranges and offsets above -->
   <xacro:property name="waist_joint_lower" value="${-90 * deg}"/>
   <xacro:property name="waist_joint_upper" value="${90 * deg}"/>
   <xacro:property name="shoulder_joint_lower" value="${-90 * deg}"/>
@@ -55,9 +19,9 @@
   <xacro:property name="gripper_joint_lower" value="0"/>
   <xacro:property name="gripper_joint_upper" value="0.72"/>
 
-  <xacro:property name="big_servo_effort" value="1.0"/>     <!-- N m, MG996R stall torque at 4.8 V -->
-  <xacro:property name="small_servo_effort" value="0.18"/>  <!-- N m, SG90 stall torque -->
-  <xacro:property name="velocity" value="5.0"/>             <!-- rad/s, a little under MG996R no-load speed -->
+  <xacro:property name="big_servo_effort" value="1.0"/>
+  <xacro:property name="small_servo_effort" value="0.18"/>
+  <xacro:property name="velocity" value="5.0"/>
   <xacro:property name="damping" value="0.05"/>
 
   <material name="dark_grey"><color rgba="0.25 0.25 0.25 1"/></material>
@@ -65,11 +29,6 @@
   <material name="white"><color rgba="0.92 0.92 0.92 1"/></material>
   <material name="black"><color rgba="0.08 0.08 0.08 1"/></material>
 
-  <!--
-    One link. Most STLs keep the CAD's frame orientation, so mesh_rpy turns them into the home
-    pose. <shape> wraps an <origin> and a <geometry> used when there are no meshes, and always for
-    collision when mesh_collision is false (the gripper's split parts, which have no hull).
-  -->
   <xacro:macro name="part" params="name material mesh_rpy mass com ixx ixy ixz iyy iyz izz **shape mesh_collision:=true">
     <link name="${name}">
       <inertial>
@@ -110,7 +69,6 @@
       <child link="${child}"/>
       <origin xyz="${xyz}"/>
       <axis xyz="${axis}"/>
-      <!-- Gazebo drives a mimic joint by velocity, and DART locks one that starts exactly on its limit -->
       <limit lower="${lower - 0.01 if mimic else lower}" upper="${upper}" effort="${effort}" velocity="${velocity}"/>
       <dynamics damping="${damping}"/>
       <xacro:if value="${mimic != ''}">
@@ -119,10 +77,6 @@
     </joint>
   </xacro:macro>
 
-  <!--
-    A gripper linkage joint with no servo. robot_state_publisher and Gazebo's DART engine can't
-    close loops, so it mimics gripper_joint: the rocker fitted to the 4-bar, the jaw kept parallel.
-  -->
   <xacro:macro name="passive_joint" params="name parent child xyz axis multiplier">
     <joint name="${name}" type="revolute">
       <parent link="${parent}"/>
@@ -135,7 +89,6 @@
     </joint>
   </xacro:macro>
 
-  <!-- Fixes the arm to the ground in Gazebo and keeps KDL from warning about a root link with mass -->
   <link name="world"/>
   <joint name="world_joint" type="fixed">
     <parent link="world"/>

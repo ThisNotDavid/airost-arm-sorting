@@ -1,14 +1,3 @@
-"""URDF_Export_Parts - export every top-level part of the active design.
-
-Read-only on the design (nothing is moved, renamed or saved). For each
-top-level occurrence it writes:
-  C:\\airost\\fusion_export\\parts\\NNN.stl   (binary STL, assembly/world coords)
-and one C:\\airost\\fusion_export\\parts\\parts.json with mass, centre of mass
-and inertia about the world origin for each part.
-
-The parts are then grouped into URDF links outside Fusion by
-C:\\airost\\fusion_scripts\\build_ros2_package.py.
-"""
 import adsk.core
 import adsk.fusion
 import json

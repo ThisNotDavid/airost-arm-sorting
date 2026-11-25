@@ -1,7 +1,3 @@
-"""MoveIt's move_group for the arm in Gazebo, plus RViz with the MotionPlanning panel.
-
-Start the simulation first: ros2 launch fabri_arm_description sim.launch.py
-"""
 import os
 
 from ament_index_python.packages import get_package_share_directory
@@ -16,7 +12,6 @@ from moveit_configs_utils import MoveItConfigsBuilder
 def generate_launch_description():
     description = get_package_share_directory('fabri_arm_description')
     share = get_package_share_directory('fabri_arm_moveit_config')
-    # Same URDF as the simulation, with the meshes when they are installed
     have_meshes = os.path.exists(os.path.join(description, 'meshes', 'base_link.stl'))
 
     config = (

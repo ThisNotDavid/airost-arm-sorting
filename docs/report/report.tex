@@ -1,8 +1,3 @@
-% Final report, AIROST 26/27 IoT/ROS track.
-% Build from the repo root (TeX Live in Docker, nothing to install on the host):
-%   docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD/docs":/work -w /work/report \
-%     texlive/texlive:latest-medium latexmk -pdf -interaction=nonstopmode report.tex
-% The figures use PGF's basic layer (TikZ syntax ends every path with a semicolon), the screenshots come from docs/images.
 \documentclass[11pt,a4paper]{article}
 \usepackage[british]{babel}
 \usepackage[T1]{fontenc}
@@ -21,17 +16,14 @@
 \emergencystretch=1em
 \addto\extrasbritish{\def\subsectionautorefname{section}}
 \newcommand{\code}[1]{\texttt{#1}}
-% Drawing helpers on PGF's basic layer, coordinates in mm
 \newcommand{\pu}{1mm}
 \newcommand{\seg}[4]{\pgfpathmoveto{\pgfpoint{#1*\pu}{#2*\pu}}\pgfpathlineto{\pgfpoint{#3*\pu}{#4*\pu}}\pgfusepath{stroke}}
 \newcommand{\arr}[4]{\begin{pgfscope}\pgfsetarrowsend{latex}\seg{#1}{#2}{#3}{#4}\end{pgfscope}}
 \newcommand{\dashseg}[4]{\begin{pgfscope}\pgfsetdash{{3pt}{3pt}}{0pt}\seg{#1}{#2}{#3}{#4}\end{pgfscope}}
 \newcommand{\lbl}[4][]{\pgftext[at=\pgfpoint{#2*\pu}{#3*\pu},#1]{#4}}
-\newcommand{\nodebox}[5]{\pgfpathrectangle{\pgfpoint{#1*\pu}{#2*\pu}}{\pgfpoint{#3*\pu}{#4*\pu}}\pgfusepath{stroke}%
-  \pgftext[at=\pgfpoint{#1*\pu+0.5*#3*\pu}{#2*\pu+0.5*#4*\pu}]{\shortstack{#5}}}
+\newcommand{\nodebox}[5]{\pgfpathrectangle{\pgfpoint{#1*\pu}{#2*\pu}}{\pgfpoint{#3*\pu}{#4*\pu}}\pgfusepath{stroke}\pgftext[at=\pgfpoint{#1*\pu+0.5*#3*\pu}{#2*\pu+0.5*#4*\pu}]{\shortstack{#5}}}
 \newcommand{\pin}[3]{\pgfpathcircle{\pgfpoint{#1*\pu}{#2*\pu}}{#3mm}\pgfusepath{fill}}
-\newcommand{\angarc}[5]{\pgfpathmoveto{\pgfpointadd{\pgfpoint{#1*\pu}{#2*\pu}}{\pgfpointpolar{#3}{#5*\pu}}}%
-  \pgfpatharc{#3}{#4}{#5*\pu}\pgfusepath{stroke}}
+\newcommand{\angarc}[5]{\pgfpathmoveto{\pgfpointadd{\pgfpoint{#1*\pu}{#2*\pu}}{\pgfpointpolar{#3}{#5*\pu}}}\pgfpatharc{#3}{#4}{#5*\pu}\pgfusepath{stroke}}
 \newcommand{\repo}{\url{https://github.com/ThisNotDavid/airost-arm-sorting}}
 
 \begin{document}
@@ -63,7 +55,6 @@ Automated sorting is safer to develop in simulation than on hardware, where unte
 \tableofcontents
 \clearpage
 
-% ---------------------------------------------------------------------------
 \section{Introduction}
 
 \subsection{Problem}
@@ -86,7 +77,6 @@ The project is simulation only. The brief lists its software as a reference, and
   \item[The software.] The brief names Ubuntu 22.04, which pairs with ROS~2 Humble and Gazebo Classic. Gazebo Classic reached end of life in January 2025~\cite{gzclassic}, so the project uses ROS~2 Lyrical Luth~\cite{ros2} (the current long-term release, supported to May 2031~\cite{rosreleases}), Gazebo Jetty~\cite{gazebo} and MoveIt~2.15~\cite{moveit}, in a Docker container on Ubuntu 26.04.
 \end{description}
 
-% ---------------------------------------------------------------------------
 \section{System overview}
 
 \autoref{fig:architecture} shows the running system. Gazebo simulates the arm, the table and an overhead camera. \code{ros\_gz\_bridge} carries the camera's images into ROS~2, where the sorter node, \code{sort\_cubes.py}, finds the cubes and the bins. For each cube it asks MoveIt's \code{move\_group} to plan and execute the moves, and drives the gripper directly. ros2\_control's controllers~\cite{ros2control} run inside Gazebo through \code{gz\_ros2\_control}, turning each joint's target into a torque. The sorter also publishes every image it takes, labelled with what it found, and RViz shows it.
@@ -99,22 +89,18 @@ The project is simulation only. The brief lists its software as a reference, and
     \nodebox{122}{40}{24}{24}{\textbf{RViz}\\[1mm]\small Detections\\\small panel}
     \nodebox{0}{0}{38}{24}{\textbf{gz\_ros2\_control}\\[1mm]\small controllers\\\small effort PIDs}
     \nodebox{62}{0}{38}{24}{\textbf{move\_group}\\[1mm]\small MoveIt 2, OMPL\\\small planning scene}
-    % camera into the sorter, detections out to RViz
     \arr{38}{52}{62}{52}
     \lbl[bottom]{50}{56}{\scriptsize images}
     \lbl[bottom]{50}{53}{\scriptsize ros\_gz\_bridge}
     \arr{100}{52}{122}{52}
     \lbl[bottom]{111}{53}{\scriptsize detections}
-    % sorter to MoveIt and to the gripper controller
     \arr{86}{40}{86}{24}
     \lbl[left]{88}{34}{\scriptsize move\_action}
     \lbl[left]{88}{30}{\scriptsize planning scene}
     \arr{66}{40}{38}{21.3}
     \lbl[left]{57}{27}{\scriptsize gripper}
-    % MoveIt to the arm controller
     \arr{62}{10}{38}{10}
     \lbl[bottom]{50}{11}{\scriptsize arm trajectory}
-    % controllers and physics
     \arr{12}{24}{12}{40}
     \arr{26}{40}{26}{24}
     \lbl[right]{10}{32}{\scriptsize torques}
@@ -134,7 +120,6 @@ The project is simulation only. The brief lists its software as a reference, and
 \subsection{Environment}
 Everything runs in a Docker container built from the repository's Dockerfile, so the host needs only Docker. The container runs with the host user's ID, shares the X display for Gazebo and RViz, and uses the NVIDIA GPU when the Container Toolkit is present, falling back to software rendering otherwise. ROS~2 discovery is limited to the local machine, so other users' nodes on a shared network cannot see or move the arm. The README gives the installation steps, and \autoref{app:run} summarises how to run the demo.
 
-% ---------------------------------------------------------------------------
 \section{The arm model}
 
 \subsection{The real arm}
@@ -195,7 +180,6 @@ URDF describes only trees, and neither RViz nor the DART physics engine can clos
 \subsection{Licence}
 The design's licence is Cults ``Private use'', so the CAD and every mesh made from it stay out of the public repository. Without the meshes the URDF draws and simulates the arm with boxes and a cylinder, so a fresh clone still runs, and the tests pass on that model.
 
-% ---------------------------------------------------------------------------
 \section{Kinematics}
 
 \subsection{The firmware's inverse kinematics}
@@ -217,28 +201,24 @@ The upper arm points at $\theta_1 + \varphi$ above the horizontal, the forearm a
   \centering
   \begin{pgfpicture}
     \renewcommand{\pu}{0.36mm}
-    % table, waist axis and the shoulder's offset a
     \seg{-55}{-127.5}{175}{-127.5}
     \lbl[left]{150}{-122}{\small table}
     \dashseg{-13.9}{-127.5}{-13.9}{12}
     \lbl[right]{-17}{-115}{\small waist axis}
     \seg{-13.9}{0}{0}{0}
     \lbl[top]{-7}{-3}{\small $a$}
-    % r along the horizontal, l to the wrist centre, h up to it
     \seg{0}{0}{140}{0}
     \lbl[top]{70}{-3}{\small $r$}
     \begin{pgfscope}\pgfsetstrokecolor{gray}\seg{0}{0}{140}{40}\end{pgfscope}
     \lbl{95}{21}{\small $l$}
     \dashseg{152}{0}{152}{40}
     \lbl[left]{156}{20}{\small $h$}
-    % angles
     \angarc{0}{0}{0}{15.9}{40}
     \lbl{48}{7}{\small $\varphi$}
     \angarc{0}{0}{15.9}{69.7}{26}
     \lbl{22}{26}{\small $\theta_1$}
     \angarc{41.6}{112.6}{249.7}{323.6}{20}
     \lbl{49}{89}{\small $\theta_2$}
-    % the links
     \begin{pgfscope}
       \pgfsetlinewidth{1.6pt}
       \seg{0}{0}{41.6}{112.6}
@@ -292,7 +272,6 @@ With five joints the arm cannot reach an arbitrary 6-D pose. Top-down grasps wor
   \label{fig:reach}
 \end{figure}
 
-% ---------------------------------------------------------------------------
 \section{Simulation and control}
 
 \subsection{Gazebo}
@@ -341,7 +320,6 @@ With these gains the joints track their targets within about \ang{0.1} in Gazebo
 \subsection{The gripper's controller}
 ROS~2 Lyrical has no gripper action controller, so the gripper is a \code{JointTrajectoryController} with its own effort PID, served on the \code{/gripper\_controller/follow\_joint\_trajectory} action. Its goal tolerance is zero, so stopping on a cube counts as success, and the sorter tells a held cube from empty jaws by the angle at which the gripper stopped (\autoref{sec:grasp}).
 
-% ---------------------------------------------------------------------------
 \section{Perception}
 
 \subsection{The camera}
@@ -386,7 +364,6 @@ Each image the sorter takes is published on \code{/overhead\_camera/detections} 
   \label{fig:detections}
 \end{figure}
 
-% ---------------------------------------------------------------------------
 \section{Task execution}
 
 \subsection{The sort loop}
@@ -418,7 +395,6 @@ After closing, the sorter reads \code{gripper\_joint}. Empty jaws close to about
 \subsection{Failing loudly}
 A sorter that exits with success while a cube is unsorted is worse than one that fails. So \code{sort\_cubes.py} exits with an error when a bin is missing or out of reach, when a cube lies out of reach, when cubes are left after six cycles, and when a bin already holds a cube of another colour. That last rule came from a test run in which a cube dropped onto one lying in the wrong bin hid it from the camera, and the run reported success.
 
-% ---------------------------------------------------------------------------
 \section{Testing and results}
 
 \subsection{Test layers}
@@ -462,7 +438,6 @@ A test of ``nothing is hardcoded'' should fail a sorter that hardcodes something
   \label{tab:results}
 \end{table}
 
-% ---------------------------------------------------------------------------
 \section{Limitations and future work}
 \label{ch:limits}
 
@@ -482,7 +457,6 @@ A test of ``nothing is hardcoded'' should fail a sorter that hardcodes something
   \item Record a demonstration video.
 \end{itemize}
 
-% ---------------------------------------------------------------------------
 \section{Conclusion}
 The project meets the brief and its optional extra in simulation. A model of a real 5-axis arm, checked against its own firmware, sorts three coloured cubes into bins of matching colour in Gazebo. The camera is the only source of cube positions, the cube's detected colour alone chooses the bin, and the bins and the camera's pose are found from ArUco tags. MoveIt plans each move around the bins with the held cube attached. The automated end-to-end test scatters and turns the cubes and swaps the bins. It passed on five random layouts, although seed 5 had failed once that day when a cube slipped out of the jaws, and it fails a sorter with hardcoded positions.
 
@@ -503,7 +477,6 @@ The brief's requirements map to the project as follows.
 
 The work also taught a way of working: check a model against code that is known to work, measure before fixing, judge a noisy simulation on enough runs, and test the tests by breaking the code on purpose.
 
-% ---------------------------------------------------------------------------
 {\raggedright
 \begin{thebibliography}{99}
 \bibitem{cults} ``Brazo rob\'otico Arduino DIY con control de smartphone 2023'', Cults3D. \url{https://cults3d.com/en/3d-model/gadget/brazo-robotico-arduino-diy-con-control-de-smartphone-2023}
@@ -521,7 +494,6 @@ The work also taught a way of working: check a model against code that is known 
 \end{thebibliography}
 }
 
-% ---------------------------------------------------------------------------
 \appendix
 \section{Running the project}
 \label{app:run}

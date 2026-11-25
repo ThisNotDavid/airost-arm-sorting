@@ -1,5 +1,3 @@
-# MoveIt's time parameterisation needs acceleration limits, which URDF can't hold.
-# Velocities match the URDF (5 rad/s). Plans are scaled down by these defaults.
 default_velocity_scaling_factor: 0.3
 default_acceleration_scaling_factor: 0.3
 

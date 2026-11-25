@@ -1,15 +1,4 @@
 #!/usr/bin/env python3
-"""Build the robotic_arm_description ROS 2 package from the Fusion exports.
-
-Inputs
-  C:/airost/fusion_export/inspect_report.json       URDF_Inspect (joints)
-  C:/airost/fusion_export/parts/parts.json + *.stl  URDF_Export_Parts (meshes, mass props)
-  C:/airost/fusion_scripts/link_map.json            link grouping + joint spec
-Output
-  C:/airost/ros2_ws/src/robotic_arm_description/    (ament_python package, Jazzy + Gazebo Harmonic)
-
-Run:  python -I build_ros2_package.py
-"""
 import json
 import math
 import os
@@ -34,7 +23,6 @@ MARKER = '.generated_by_build_ros2_package'
 STL_DT = np.dtype([('n', '<f4', (3,)), ('v', '<f4', (3, 3)), ('attr', '<u2')])
 
 
-# ----------------------------------------------------------------------------- STL io
 def read_stl(path):
     with open(path, 'rb') as f:
         data = f.read()
@@ -63,8 +51,6 @@ def write_stl(path, tris):
 
 
 def decimate(tris, cell):
-    """Vertex-clustering simplification: snap vertices to a grid of `cell`
-    (same units as tris), drop collapsed and duplicate triangles."""
     v = tris.reshape(-1, 3)
     key = np.floor(v / cell).astype(np.int64)
     _, inv = np.unique(key, axis=0, return_inverse=True)
@@ -88,7 +74,6 @@ def convex_hull_tris(points):
     return tris
 
 
-# ----------------------------------------------------------------------------- helpers
 def fmt(v, nd=6):
     out = []
     for x in np.atleast_1d(v):
@@ -116,7 +101,6 @@ def die(msg):
     sys.exit(1)
 
 
-# ----------------------------------------------------------------------------- grouping
 def group_parts(link_map, report, part_names):
     owner = {}
     for link, seeds in link_map['links'].items():
@@ -152,7 +136,6 @@ def group_parts(link_map, report, part_names):
     return owner
 
 
-# ----------------------------------------------------------------------------- main
 def main():
     with open(LINK_MAP, encoding='utf-8') as f:
         lm = json.load(f)
@@ -171,23 +154,19 @@ def main():
     owner = group_parts(lm, report, list(parts))
     link_names = list(lm['links'])
 
-    # --- meshes: Fusion writes each occurrence's STL in its component's local
-    # coordinates (mm); place them with the occurrence transform (cm) from URDF_Inspect.
     xforms = {}
     for o in report['occurrences']:
         if not o.get('transform'):
             die('inspect_report.json has no occurrence transforms; re-run URDF_Inspect in Fusion')
         xforms[o['name']] = np.array(o['transform'], float).reshape(4, 4)
     meshes, offsets = {}, []
-    ratio = 10.0  # STL mm per cm
+    ratio = 10.0
     for n, p in parts.items():
         M = xforms[n]
         v = read_stl(os.path.join(PARTS_DIR, p['stl'])).reshape(-1, 3) / ratio
         v = v @ M[:3, :3].T + M[:3, 3]
         meshes[n] = v.reshape(-1, 3, 3)
         if len(v):
-            # Fusion bounding boxes are loose for rotated parts, so compare the
-            # mesh volume centroid with Fusion's centre of mass instead.
             t3 = meshes[n]
             vol = np.einsum('ij,ij->i', t3[:, 0], np.cross(t3[:, 1], t3[:, 2])) / 6.0
             cen = (t3.sum(1) / 4.0 * vol[:, None]).sum(0) / vol.sum()
@@ -196,9 +175,8 @@ def main():
     print('max mesh centroid vs Fusion centre of mass: %.3f cm (%s)' % worst)
     if worst[0] > 0.5:
         die('STL coordinates do not match the Fusion assembly positions')
-    to_m = 0.01  # meshes are now in cm, world (assembly) coordinates
+    to_m = 0.01
 
-    # --- joints from Fusion
     fj = {j['name']: j for j in report['joints'] if j['kind'] == 'joint' and j['context'] is None}
     jdata = {}
     for js in lm['joints']:
@@ -214,7 +192,6 @@ def main():
         jdata[js['name']] = {'origin': np.array(g['origin']) / 100.0,
                              'axis': np.array(src['motion']['axis'], float)}
 
-    # --- frame: Y-up -> Z-up, waist axis at x=y=0, base bottom at z=0, arm toward +X
     fr = lm['frame']
     R = {'y': np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]], float),
          'z': np.eye(3)}[fr['up_axis']]
@@ -232,7 +209,6 @@ def main():
     def X(p):
         return np.asarray(p) @ Q.T + t
 
-    # --- link frames
     link_origin = {'base_link': np.zeros(3)}
     for js in lm['joints']:
         link_origin[js['child']] = X(jdata[js['name']]['origin'])
@@ -240,7 +216,6 @@ def main():
         if ln not in link_origin:
             die('link %s has no parent joint' % ln)
 
-    # --- inertia convention check (Fusion products of inertia sign)
     def part_inertia_c(p, sign):
         six = np.array(p['inertia_world_kgcm2'], float) / 1e4
         six[3:] *= sign
@@ -255,7 +230,6 @@ def main():
         die('could not make part inertias positive definite')
     print('inertia product sign convention: %+d' % sign)
 
-    # --- mass overrides (regex on part name)
     mass_over = lm.get('mass_override_kg', {})
     dens_over = lm.get('density_override_g_cm3', {})
 
@@ -272,7 +246,6 @@ def main():
                 return float(rho) * p['volume_cm3'] / 1000.0
         return p['mass_kg']
 
-    # --- per link: meshes + inertial
     out = os.path.join(WS_SRC, pkg)
     if os.path.exists(out):
         if not os.path.exists(os.path.join(out, MARKER)):
@@ -310,7 +283,6 @@ def main():
         links[ln] = {'mass': M, 'com': com - o, 'inertia': I, 'parts': members,
                      'triangles': int(len(vis)), 'triangles_full': int(len(tris))}
 
-    # --- report
     print('\n%-18s %8s %6s  %s' % ('link', 'mass kg', 'parts', 'members'))
     for ln, L in links.items():
         print('%-18s %8.4f %6d  %s' % (ln, L['mass'], len(L['parts']),
@@ -340,7 +312,6 @@ def main():
     print('\nwrote package: ' + out)
 
 
-# ----------------------------------------------------------------------------- package files
 COLORS = {
     'dark_grey': '0.25 0.25 0.25 1.0',
     'blue': '0.12 0.35 0.75 1.0',
@@ -355,7 +326,6 @@ LINK_COLOR = {'base_link': 'dark_grey', 'waist_link': 'blue', 'upper_arm_link': 
 def write_package(out, pkg, robot, lm, links, joints):
     find = '$(find %s)' % pkg
 
-    # ---------------- main xacro
     x = ['<?xml version="1.0"?>',
          '<!-- Generated by fusion_scripts/build_ros2_package.py from robotic_arm.f3d -->',
          '<robot name="%s" xmlns:xacro="http://www.ros.org/wiki/xacro">' % robot, '',
@@ -400,14 +370,12 @@ def write_package(out, pkg, robot, lm, links, joints):
     x += ['</robot>', '']
     write(out, 'urdf/%s.xacro' % robot, '\n'.join(x))
 
-    # ---------------- materials
     m = ['<?xml version="1.0"?>', '<robot xmlns:xacro="http://www.ros.org/wiki/xacro">']
     for name, rgba in COLORS.items():
         m += ['  <material name="%s"><color rgba="%s"/></material>' % (name, rgba)]
     m += ['</robot>', '']
     write(out, 'urdf/materials.xacro', '\n'.join(m))
 
-    # ---------------- ros2_control (Gazebo Harmonic)
     lim = {j['name']: j for j in joints}
     r = ['<?xml version="1.0"?>', '<robot xmlns:xacro="http://www.ros.org/wiki/xacro">',
          '  <ros2_control name="GazeboSimSystem" type="system">',
@@ -427,7 +395,6 @@ def write_package(out, pkg, robot, lm, links, joints):
     r += ['  </ros2_control>', '</robot>', '']
     write(out, 'urdf/%s.ros2control' % robot, '\n'.join(r))
 
-    # ---------------- gazebo
     g = ['<?xml version="1.0"?>', '<robot xmlns:xacro="http://www.ros.org/wiki/xacro">', '',
          '  <gazebo>',
          '    <plugin filename="gz_ros2_control-system" name="gz_ros2_control::GazeboSimROS2ControlPlugin">',
@@ -443,7 +410,6 @@ def write_package(out, pkg, robot, lm, links, joints):
     g += ['', '</robot>', '']
     write(out, 'urdf/%s.gazebo' % robot, '\n'.join(g))
 
-    # ---------------- controllers
     def ylist(v):
         return '[' + ', '.join(v) + ']'
     c = ['controller_manager:',
@@ -481,11 +447,9 @@ def write_package(out, pkg, robot, lm, links, joints):
         txt = open(os.path.join(EXPORTER_PKG, 'config', rv), encoding='utf-8').read()
         write(out, 'config/' + rv, txt.replace('Fixed Frame: base_link', 'Fixed Frame: world'))
 
-    # ---------------- launch
     write(out, 'launch/display.launch.py', DISPLAY_LAUNCH.replace('@PKG@', pkg).replace('@ROBOT@', robot))
     write(out, 'launch/gazebo.launch.py', GAZEBO_LAUNCH.replace('@PKG@', pkg).replace('@ROBOT@', robot))
 
-    # ---------------- python package boilerplate (from the exporter's skeleton)
     setup = open(os.path.join(EXPORTER_PKG, 'setup.py'), encoding='utf-8').read()
     setup = setup.replace("package_name = 'fusion2urdf_ros2'", "package_name = '%s'" % pkg)
     setup = setup.replace("maintainer='author'", "maintainer='TODO'")

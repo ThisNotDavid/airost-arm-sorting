@@ -1,12 +1,4 @@
 <?xml version="1.0"?>
-<!--
-  Gazebo (gz-sim): ros2_control hardware, the controller plugin and friction.
-  Included by arm.urdf.xacro when sim:=true.
-
-  Every joint takes an effort command, like a hobby servo's motor. The PID that turns a
-  position target into torque lives in config/controllers.yaml, and Gazebo caps the torque
-  at each joint's URDF <limit effort> (MG996R 1.0 N m, SG90 0.18 N m).
--->
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
 
   <xacro:macro name="effort_joint" params="name">
@@ -38,10 +30,6 @@
     <xacro:effort_joint name="wrist_roll_joint"/>
     <xacro:effort_joint name="wrist_pitch_joint"/>
     <xacro:effort_joint name="gripper_joint"/>
-    <!--
-      The other finger and both 4-bars follow gripper_joint through their URDF <mimic>.
-      DART has no mimic constraints, so gz_ros2_control drives these joints itself. State only.
-    -->
     <xacro:mimic_joint name="finger_right_joint"/>
     <xacro:mimic_joint name="finger_left_rocker_joint"/>
     <xacro:mimic_joint name="finger_left_jaw_joint"/>
@@ -71,7 +59,6 @@
   <xacro:gz_link name="finger_right_link" mu="0.2"/>
   <xacro:gz_link name="finger_left_rocker_link" mu="0.2"/>
   <xacro:gz_link name="finger_right_rocker_link" mu="0.2"/>
-  <!-- Jaws: high friction for stable grasps -->
   <xacro:gz_link name="finger_left_jaw_link" mu="1.0"/>
   <xacro:gz_link name="finger_right_jaw_link" mu="1.0"/>
 

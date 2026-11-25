@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Tests docker/run.sh without Docker or a display.
-# Fake docker and xhost commands log their arguments, then each case checks the log.
-# Run from anywhere: tests/run_sh_test.sh
 set -u
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -10,9 +7,6 @@ export FAKE_DIR
 trap 'rm -rf "$FAKE_DIR"' EXIT
 failures=0
 
-# Fake docker: "ps" lists airost while the running marker exists, "rm" removes it,
-# "info" lists the nvidia runtime while the gpu marker exists.
-# Every other call succeeds, so "image inspect" says the image is already built.
 cat > "$FAKE_DIR/docker" <<'EOF'
 #!/usr/bin/env bash
 echo "docker $*" >> "$FAKE_DIR/log"
@@ -43,7 +37,6 @@ echo "xhost $*" >> "$FAKE_DIR/log"
 EOF
 chmod +x "$FAKE_DIR/docker" "$FAKE_DIR/xhost"
 
-# run_case <running|stopped|gpu> [run.sh args...]   gpu: stopped, and Docker has the nvidia runtime
 run_case() {
   rm -f "$FAKE_DIR/running" "$FAKE_DIR/gpu"
   : > "$FAKE_DIR/log"
@@ -58,12 +51,10 @@ run_case() {
   PATH="$FAKE_DIR:$PATH" bash "$ROOT/docker/run.sh" "$@" </dev/null >/dev/null 2>&1
 }
 
-# The docker sub-commands that matter, in call order, e.g. "build rm run"
 order() {
   grep -oE '^docker (build|rm|run|exec)' "$FAKE_DIR/log" | cut -d' ' -f2 | paste -sd' '
 }
 
-# docker run was called with this pattern among its arguments
 run_has() {
   grep -qE "^docker run .*$1" "$FAKE_DIR/log"
 }

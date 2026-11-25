@@ -1,4 +1,3 @@
-"""Run the arm in Gazebo (gz-sim) with servo-like effort controllers."""
 import os
 
 import xacro
@@ -15,7 +14,6 @@ from launch_ros.actions import Node
 def generate_launch_description():
     share = get_package_share_directory('fabri_arm_description')
 
-    # The STLs are git-ignored (CAD licence), so a fresh clone has none and gets the simple shapes.
     have_meshes = os.path.exists(os.path.join(share, 'meshes', 'base_link.stl'))
 
     def robot_state_publisher(context):
@@ -31,7 +29,6 @@ def generate_launch_description():
 
     def gazebo(context):
         world = os.path.join(share, 'worlds', LaunchConfiguration('world').perform(context) + '.world')
-        # -r starts running. Headless runs only the server, and cameras still render through EGL.
         headless = LaunchConfiguration('gui').perform(context) == 'false'
         gz_args = f'-r -v 2 {"-s --headless-rendering " if headless else ""}{world}'
         return [IncludeLaunchDescription(
@@ -51,7 +48,6 @@ def generate_launch_description():
         package='ros_gz_bridge',
         executable='parameter_bridge',
         arguments=['/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock',
-                   # the sort world's overhead camera
                    '/overhead_camera/image_raw@sensor_msgs/msg/Image[gz.msgs.Image',
                    '/overhead_camera/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo'],
         parameters=[{'use_sim_time': True}],
@@ -61,7 +57,6 @@ def generate_launch_description():
         return Node(
             package='controller_manager',
             executable='spawner',
-            # Lyrical's controllers don't read their parameters from the plugin's file, so pass it
             arguments=[controller, '--controller-manager-timeout', '60', '--param-file',
                        os.path.join(share, 'config', 'controllers.yaml')],
             output='screen',

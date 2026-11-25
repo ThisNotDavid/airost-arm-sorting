@@ -1,4 +1,3 @@
-# The controllers in fabri_arm_description/config/controllers.yaml. Both are trajectory controllers.
 moveit_controller_manager: moveit_simple_controller_manager/MoveItSimpleControllerManager
 
 moveit_simple_controller_manager:
@@ -15,4 +14,4 @@ moveit_simple_controller_manager:
     joints: [gripper_joint]
 
 trajectory_execution:
-  allowed_start_tolerance: 0.05  # rad. The servo PIDs settle within about 0.5°, and a held cube stops the gripper short.
+  allowed_start_tolerance: 0.05

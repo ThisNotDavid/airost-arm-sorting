@@ -1,25 +1,4 @@
 #!/usr/bin/env python3
-"""Rebuild urdf/arm.urdf.xacro's generated block and meshes/ from robotic_arm_description.zip.
-
-The zip is made on Windows from the Fusion 360 file by build_ros2_package.py. Its URDF has
-its zero at the pose the CAD was saved in, with every link frame lined up with the CAD world.
-This script finds the joint angles of the firmware home pose (arm straight up, wrist roll
-neutral, gripper in line with the forearm, jaws closed), moves every frame into that pose and
-writes the links and joints between the BEGIN/END markers of the xacro. It also writes every
-STL into meshes/ (git-ignored, CAD licence).
-
-Two things in the zip get corrected:
-- Its wrist_pitch_joint turns about the forearm (a roll) and its wrist_roll_joint is parallel
-  to the elbow (a pitch), so the names are swapped.
-- Each finger is one welded mesh (gear, two bars and jaw) turning about the gear, which makes
-  the jaws close in a V. The real gripper is a 4-bar linkage that keeps the jaws nearly upright.
-  The script finds the linkage pins from the holes in the mesh, splits each finger into crank,
-  rocker and jaw, and drives the rocker and jaw with linear mimic joints fitted to the 4-bar,
-  with the jaw kept parallel. Neither RViz nor Gazebo's DART engine can close the loop itself.
-
-Run inside the container, from the workspace root:
-    python3 src/fabri_arm_description/scripts/cad_to_home.py robotic_arm_description.zip
-"""
 import math
 import re
 import struct
@@ -35,10 +14,6 @@ HERE = Path(__file__).resolve().parents[1]
 X, Y, Z = np.eye(3)
 TRI = np.dtype([('n', '<3f4'), ('v', '<9f4'), ('a', '<u2')])
 
-# zip joint -> (our name, axis at home that a rising servo angle turns about, servo size, mimic)
-# Shoulder, elbow and pitch directions follow codes/servo.c (see the table in the xacro).
-# The wrist roll's servo direction is not known yet, so +Z (up the forearm) is a guess.
-# Fingers keep the zip's direction, where a rising value opens the jaws.
 JOINTS = {
     'waist_joint': ('waist_joint', Z, 'big', None),
     'shoulder_joint': ('shoulder_joint', -Y, 'big', None),
@@ -50,8 +25,8 @@ JOINTS = {
 }
 CHAIN = list(JOINTS)
 FINGERS = {'finger_left_link': 'finger_left_joint', 'finger_right_link': 'finger_right_joint'}
-TCP_BACK_FROM_TIP = 0.01   # m, grasp centre this far back from the fingertips
-JAW_PAD = 0.03             # m, the jaw's collision box covers its top 30 mm (the gripping zone)
+TCP_BACK_FROM_TIP = 0.01
+JAW_PAD = 0.03
 
 
 def vec(text):
@@ -69,7 +44,6 @@ def rot(axis, q):
 
 
 def turn(v, target, axis):
-    """Angle about axis that turns v as close as possible to target."""
     a = axis / np.linalg.norm(axis)
     v = v - (v @ a) * a
     t = target - (target @ a) * a
@@ -77,7 +51,6 @@ def turn(v, target, axis):
 
 
 def rpy(r):
-    """URDF roll-pitch-yaw of a rotation matrix."""
     return np.array([math.atan2(r[2, 1], r[2, 2]),
                      math.asin(-max(-1.0, min(1.0, r[2, 0]))),
                      math.atan2(r[1, 0], r[0, 0])])
@@ -148,18 +121,15 @@ def home_angles(joints, links):
     q = {}
     pose = fk(joints, q)
 
-    # Waist: turn the arm so the shoulder axis lies along +-Y and the arm faces +X
     a_sh = pose['waist_link'][0] @ joints['shoulder_joint']['axis']
     q['waist_joint'] = turn(a_sh, Y if a_sh @ Y > 0 else -Y, joints['waist_joint']['axis'])
 
-    # Shoulder: upper arm (shoulder axis to elbow axis) straight up
     pose = fk(joints, q)
     a_sh = pose['waist_link'][0] @ joints['shoulder_joint']['axis']
     upper = pose['upper_arm_link'][0] @ joints['elbow_joint']['xyz']
     q['shoulder_joint'] = turn(upper, Z, a_sh)
 
-    # Elbow: forearm (elbow axis to wrist centre, where roll and pitch axes cross) straight up
-    roll, pitch = joints['wrist_pitch_joint'], joints['wrist_roll_joint']   # zip names are swapped
+    roll, pitch = joints['wrist_pitch_joint'], joints['wrist_roll_joint']
     (s, t), *_ = np.linalg.lstsq(np.column_stack([roll['axis'], -pitch['axis']]), pitch['xyz'], rcond=None)
     gap = np.linalg.norm(s * roll['axis'] - pitch['xyz'] - t * pitch['axis'])
     centre = roll['xyz'] + (s * roll['axis'] + pitch['xyz'] + t * pitch['axis']) / 2
@@ -167,15 +137,12 @@ def home_angles(joints, links):
     a_el = pose['upper_arm_link'][0] @ joints['elbow_joint']['axis']
     q['elbow_joint'] = turn(pose['forearm_link'][0] @ centre, Z, a_el)
 
-    # Wrist roll: pitch axis parallel to the elbow axis again
     pose = fk(joints, q)
     a_el = pose['upper_arm_link'][0] @ joints['elbow_joint']['axis']
     a_roll = pose['forearm_link'][0] @ roll['axis']
     a_pitch = pose['wrist_link'][0] @ pitch['axis']
     q['wrist_pitch_joint'] = min((turn(a_pitch, sign * a_el, a_roll) for sign in (1, -1)), key=abs)
 
-    # Wrist pitch: gripper in line with the forearm. The gripper points perpendicular to both
-    # the line between the finger pivots and the finger axes, toward the fingertips.
     left, right = joints['finger_left_joint'], joints['finger_right_joint']
     g = np.cross(right['xyz'] - left['xyz'], left['axis'])
     g /= np.linalg.norm(g)
@@ -185,21 +152,12 @@ def home_angles(joints, links):
     a_pitch = pose['wrist_link'][0] @ pitch['axis']
     q['wrist_roll_joint'] = turn(pose['gripper_base_link'][0] @ g, Z, a_pitch)
 
-    # Jaws closed: the generator's lower finger limit
     q['finger_left_joint'] = left['lower']
     q['finger_right_joint'] = right['lower']
     return q, gap, g
 
 
-# ---- gripper linkage ----
-
 def find_pins(tris, pivot):
-    """Linkage pins B, C, D of one finger: through-holes parallel to X above the gear pivot.
-
-    tris are the finger's triangles in the home frame (m). Hole walls are small facets whose
-    normals are perpendicular to X. Each one votes along its normal for a centre 0.7 to 4 mm
-    away, and real holes collect the most votes.
-    """
     t = tris * 1000
     n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
     area = np.linalg.norm(n, axis=1)
@@ -224,12 +182,11 @@ def find_pins(tris, pivot):
         if len(pins) == 3:
             break
     assert len(pins) == 3, f'expected 3 linkage pins, found {len(pins)}'
-    pins.sort(key=lambda c: c[1])   # by height: B, C, D
+    pins.sort(key=lambda c: c[1])
     return [np.array([pivot[0], c[0] / 1000, c[1] / 1000]) for c in pins]
 
 
 def split_finger(tris, B, C, D):
-    """Assign each triangle to the crank, rocker or jaw by its centroid (home frame)."""
     cen = tris.mean(1)
     y_split = (C[1] + B[1]) / 2
     c_side = np.sign(cen[:, 1] - y_split) == np.sign(C[1] - y_split)
@@ -239,16 +196,9 @@ def split_finger(tris, B, C, D):
 
 
 def four_bar(A, B, C, D, axis, q_max, steps=73):
-    """Solve the crank A-C, jaw C-D, rocker B-D linkage for crank angles 0..q_max about axis.
-
-    Returns the mimic multipliers (jaw relative to the crank, rocker), the worst gap at D when the
-    links move with those mimics, and a table for the log. The jaw is kept parallel (-1): the real
-    one turns under 4°, but in Gazebo's rigid contacts even that wedge leaves the jaws touching
-    the cube along their tip edges only, and the cube tips over.
-    """
     e1 = np.cross(axis, Z)
     e1 /= np.linalg.norm(e1)
-    e2 = np.cross(axis, e1)            # a positive turn about axis takes e1 toward e2
+    e2 = np.cross(axis, e1)
 
     def flat(v):
         return np.array([v @ e1, v @ e2])
@@ -282,7 +232,6 @@ def four_bar(A, B, C, D, axis, q_max, steps=73):
 
 
 def part_inertial(tris, mass, origin):
-    """Mass share, centre and box inertia of a mesh part, by surface area."""
     area = np.linalg.norm(np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0]), axis=1)
     com = (tris.mean(1) * area[:, None]).sum(0) / area.sum() - origin
     size = tris.reshape(-1, 3).max(0) - tris.reshape(-1, 3).min(0)
@@ -290,8 +239,6 @@ def part_inertial(tris, mass, origin):
     inertia = mass / 12 * np.diag([sy + sz, sx + sz, sx + sy])
     return area.sum(), com, inertia
 
-
-# ---- output ----
 
 def say_part(say, name, material, mesh_rpy, mass, com, inertia, shape, shape_xyz, mesh_collision=True):
     say(f'  <xacro:part name="{name}" material="{material}" mesh_rpy="{fmt(mesh_rpy)}"'
@@ -329,7 +276,6 @@ def generate(zip_path, mesh_dir):
         else:
             verts = d['verts'] @ r.T
             if link == 'base_link':
-                # The legs are thin and lie below 20 mm. Model only the hub.
                 hub = verts[verts[:, 2] >= 0.02]
                 radius = np.hypot(hub[:, 0], hub[:, 1]).max()
                 height = verts[:, 2].max()
@@ -340,9 +286,6 @@ def generate(zip_path, mesh_dir):
             say_part(say, link, d['material'], rpy(r), d['mass'], r @ d['com'],
                      r @ d['inertia'] @ r.T, shape, shape_xyz)
             (mesh_dir / f'{link}.stl').write_bytes(d['stl'])
-            # The zip's simplified base hull bridges the gaps between the legs, so objects on the
-            # ground near the arm rest on an invisible ramp. The base never moves, so its exact
-            # mesh is cheap enough to collide with.
             collision = d['stl'] if link == 'base_link' else d['collision_stl']
             (mesh_dir / f'{link}_collision.stl').write_bytes(collision)
 
@@ -366,7 +309,6 @@ def generate(zip_path, mesh_dir):
                 f' effort="${{{size}_servo_effort}}"' + (f' mimic="{mimic}"/>' if mimic else '/>'))
             say('')
 
-    # Grasp centre: between the fingertips, a little back from the tips
     tips = np.vstack([links[f]['verts'] @ pose[f][0].T + pose[f][1] for f in FINGERS])
     top = tips[:, 2].max()
     near = tips[tips[:, 2] > top - 0.015]
@@ -382,7 +324,6 @@ def generate(zip_path, mesh_dir):
 
 
 def finger(say, link, joints, links, pose, mesh_dir):
-    """Emit one finger as crank (link), rocker and jaw."""
     r, A = pose[link]
     zip_joint = joints[FINGERS[link]]
     gb = pose[zip_joint['parent']][1]
@@ -416,7 +357,6 @@ def finger(say, link, joints, links, pose, mesh_dir):
         _, com, inertia = part_inertial(tris_k, mass, origins[k])
         local = tris_k - origins[k]
         if k == 'jaw':
-            # Collision pad over the gripping zone only
             shape, shape_xyz = box(local[local.mean(1)[:, 2] >= local[:, :, 2].max() - JAW_PAD])
         else:
             shape, shape_xyz = box(local)
@@ -437,7 +377,7 @@ def main():
     mesh_dir = HERE / 'meshes'
     xacro_path = HERE / 'urdf' / 'arm.urdf.xacro'
     for old in mesh_dir.glob('*.stl'):
-        old.unlink()   # every STL here is written by this script, so start clean
+        old.unlink()
     block = generate(zip_path, mesh_dir)
     text = xacro_path.read_text()
     begin, end = '<!-- BEGIN generated by scripts/cad_to_home.py -->', '<!-- END generated -->'

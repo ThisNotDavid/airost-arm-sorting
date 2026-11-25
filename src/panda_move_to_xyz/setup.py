@@ -7,7 +7,6 @@ setup(
     version='0.1.0',
     packages=[package_name],
     data_files=[
-        # Register the package with the ament index so `ros2 run` can find it.
         ('share/ament_index/resource_index/packages',
             ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),

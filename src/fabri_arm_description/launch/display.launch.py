@@ -1,4 +1,3 @@
-"""Show the arm in RViz with a slider for each joint."""
 import os
 
 from ament_index_python.packages import get_package_share_directory
@@ -12,7 +11,6 @@ from launch_ros.parameter_descriptions import ParameterValue
 def generate_launch_description():
     share = get_package_share_directory('fabri_arm_description')
 
-    # The STLs are git-ignored (CAD licence), so a fresh clone has none and gets the simple shapes.
     have_meshes = os.path.exists(os.path.join(share, 'meshes', 'base_link.stl'))
 
     robot_description = ParameterValue(

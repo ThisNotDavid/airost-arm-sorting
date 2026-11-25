@@ -1,14 +1,6 @@
-# Gazebo controllers (sim.launch.py). Each joint is a servo model: PID from position error to
-# torque, with the torque capped by the URDF effort limit.
-#
-# Gains: p makes the servo saturate at about 5° of error (1.0 N m / 0.087 rad for MG996R,
-# 0.18 / 0.087 for SG90). d is about 2 sqrt(p I) (critical damping), with I the inertia about
-# the joint at home (shoulder 1.3e-2, elbow 3.5e-3, waist 3.8e-4 to 1.3e-2, wrist pitch
-# 3.5e-4, wrist roll 2.9e-5, finger 5e-5 kg m^2). i removes the sag under gravity.
-# ff_velocity_scale 0.05 adds torque that cancels the URDF joint damping (0.05 N m s/rad).
 controller_manager:
   ros__parameters:
-    update_rate: 1000  # Hz, same as the physics step
+    update_rate: 1000
 
     joint_state_broadcaster:
       type: joint_state_broadcaster/JointStateBroadcaster
@@ -34,7 +26,6 @@ arm_controller:
       elbow_joint: {p: 12.0, i: 24.0, d: 0.4, i_clamp: 0.6, ff_velocity_scale: 0.05}
       wrist_roll_joint: {p: 2.0, i: 4.0, d: 0.015, i_clamp: 0.1, ff_velocity_scale: 0.05}
       wrist_pitch_joint: {p: 2.0, i: 4.0, d: 0.05, i_clamp: 0.1, ff_velocity_scale: 0.05}
-    # Lenient on purpose: sim_check.py measures the tracking itself
     constraints:
       stopped_velocity_tolerance: 0.05
       goal_time: 2.0
@@ -46,7 +37,6 @@ arm_controller:
 
 gripper_controller:
   ros__parameters:
-    # A trajectory controller with the same servo PID. Lyrical has no GripperActionController.
     joints: [gripper_joint]
     command_interfaces: [effort]
     state_interfaces: [position, velocity]
@@ -55,8 +45,6 @@ gripper_controller:
     allow_nonzero_velocity_at_trajectory_end: false
     gains:
       gripper_joint: {p: 2.0, i: 0.0, d: 0.02, i_clamp: 0.0}
-    # 0 = not checked. Closing on an object stops short of the target, and that counts as success.
-    # The PID keeps squeezing at the URDF effort limit (0.18 N m, SG90) after the goal ends.
     constraints:
       stopped_velocity_tolerance: 0.0
       goal_time: 0.0

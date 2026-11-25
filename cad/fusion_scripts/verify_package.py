@@ -1,11 +1,4 @@
 #!/usr/bin/env python3
-"""Offline checks for robotic_arm_description (no ROS needed).
-
-- resolves the xacro includes ($(find pkg) -> local folder)
-- URDF is one tree rooted at 'world', meshes exist, limits/inertias are sane
-- ros2_control + controllers.yaml joints match the URDF, launch files compile
-- renders the arm at a few joint configurations to C:/airost/fusion_export/renders
-"""
 import os
 import py_compile
 import re
@@ -56,7 +49,6 @@ def main():
     links = {l.get('name'): l for l in robot.findall('link')}
     joints = {j.get('name'): j for j in robot.findall('joint')}
 
-    # ---- tree
     parent_of = {}
     for jn, j in joints.items():
         p, c = j.find('parent').get('link'), j.find('child').get('link')
@@ -66,7 +58,6 @@ def main():
     roots = [l for l in links if l not in parent_of]
     check(roots == ['world'], 'roots should be [world], got %s' % roots)
 
-    # ---- links
     meshes = {}
     for ln, l in links.items():
         if ln == 'world':
@@ -88,7 +79,6 @@ def main():
                 meshes[ln] = read_stl(path)
         print('%-18s mass=%.4f kg  tris=%6d  inertia eig=%s' % (ln, m, len(meshes.get(ln, [])), np.array2string(ev, precision=7)))
 
-    # ---- joints
     movable = []
     for jn, j in joints.items():
         if j.get('type') == 'fixed':
@@ -100,7 +90,6 @@ def main():
         check(lim is not None and float(lim.get('lower')) < float(lim.get('upper')), '%s bad limits' % jn)
         check(float(lim.get('effort')) > 0 and float(lim.get('velocity')) > 0, '%s effort/velocity' % jn)
 
-    # ---- ros2_control / controllers
     rc = robot.find('ros2_control')
     rc_joints = [j.get('name') for j in rc.findall('joint')]
     check(sorted(rc_joints) == sorted(movable), 'ros2_control joints %s != movable %s' % (rc_joints, movable))
@@ -112,7 +101,6 @@ def main():
     ctl_joints = sum((re.findall(r'\w+', m) for m in re.findall(r'joints: \[(.*?)\]', ctl)), [])
     check(sorted(ctl_joints) == sorted(movable), 'controllers.yaml joints %s != %s' % (ctl_joints, movable))
 
-    # ---- python files
     for f in ('launch/display.launch.py', 'launch/gazebo.launch.py', 'setup.py'):
         try:
             py_compile.compile(os.path.join(PKG_DIR, f), cfile=os.path.join(RENDER_DIR, 'compile_check.pyc'), doraise=True)
@@ -121,7 +109,6 @@ def main():
     pkgxml = ET.parse(os.path.join(PKG_DIR, 'package.xml')).getroot()
     check(pkgxml.find('name').text == PKG, 'package.xml name')
 
-    # ---- forward kinematics
     order = []
 
     def depth(l):
@@ -151,7 +138,6 @@ def main():
     print('robot extent at zero pose: min %s max %s' % (np.round(allv.min(0), 3), np.round(allv.max(0), 3)))
     check(abs(allv[:, 2].min()) < 2e-3, 'base bottom not at z=0 (min z %.4f)' % allv[:, 2].min())
 
-    # gripper direction: does +q open or close?
     def finger_gap(qf):
         T = fk({'finger_left_joint': qf, 'finger_right_joint': qf})
         a = meshes['finger_left_link'].reshape(-1, 3) @ T['finger_left_link'][0].T + T['finger_left_link'][1]

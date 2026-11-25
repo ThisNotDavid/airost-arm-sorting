@@ -24,7 +24,6 @@ Visualization Manager:
       Description Topic:
         Value: /robot_description
         Depth: 5
-        # robot_state_publisher latches the description, so a late RViz still gets it
         Durability Policy: Transient Local
         History Policy: Keep Last
         Reliability Policy: Reliable

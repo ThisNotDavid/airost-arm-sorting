@@ -1,24 +1,18 @@
 <?xml version="1.0"?>
 <sdf version="1.11">
   <world name="sort">
-    <!-- 1 kHz physics, matching the controller update rate -->
     <physics name="dart_1khz" type="dart">
       <max_step_size>0.001</max_step_size>
       <real_time_factor>1</real_time_factor>
       <real_time_update_rate>1000</real_time_update_rate>
-      <!-- FCL, DART's default, gives one contact point per box pair, so a held cube pivots
-           between the jaws. Bullet returns a full contact patch. -->
       <dart>
         <collision_detector>bullet</collision_detector>
       </dart>
     </physics>
 
     <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
-    <!-- create, remove and set_pose services, used by sort_check.py -->
     <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
-    <!-- /world/sort/pose/info, the ground truth sort_check.py reads -->
     <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
-    <!-- renders the overhead camera, also headless through EGL -->
     <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">
       <render_engine>ogre2</render_engine>
     </plugin>
@@ -47,12 +41,6 @@
       </link>
     </model>
 
-    <!--
-      Sorting scene. Cubes sit at irregular spots in reach, faces towards the arm (its roll
-      joint can't turn the gripper about vertical). Bins are open-topped, 60 mm across and 30 mm
-      tall, at 0.21 m from the waist axis, clear of the base legs (about -90°, -18° and 54°, out to
-      0.176 m). sort_cubes.py finds the bins and the camera pose from the ArUco tags below.
-    -->
     <model name="blue_cube">
       <pose>0.128025 0.022574 0.0135 0 0 0.174533</pose>
       <link name="link">
@@ -102,7 +90,6 @@
         <collision name="wall3"><pose>0.0000 -0.0285 0.015 0 0 0</pose><geometry><box><size>0.054 0.003 0.03</size></box></geometry></collision>
         <visual name="wall3_visual"><pose>0.0000 -0.0285 0.015 0 0 0</pose><geometry><box><size>0.054 0.003 0.03</size></box></geometry>
           <material><ambient>0.8 0.1 0.1 1</ambient><diffuse>0.8 0.1 0.1 1</diffuse></material></visual>
-        <!-- visual only: the ArUco tag, 40 mm black square in a one-cell white margin. Turned 90° because gz maps the texture onto a box top a quarter turn round -->
         <visual name="tag"><pose>0.065 0 0.0005 0 0 1.5707963</pose>
           <geometry><box><size>0.05333 0.05333 0.001</size></box></geometry>
           <material><diffuse>1 1 1 1</diffuse>
@@ -125,7 +112,6 @@
         <collision name="wall3"><pose>0.0000 -0.0285 0.015 0 0 0</pose><geometry><box><size>0.054 0.003 0.03</size></box></geometry></collision>
         <visual name="wall3_visual"><pose>0.0000 -0.0285 0.015 0 0 0</pose><geometry><box><size>0.054 0.003 0.03</size></box></geometry>
           <material><ambient>0.1 0.8 0.1 1</ambient><diffuse>0.1 0.8 0.1 1</diffuse></material></visual>
-        <!-- visual only: the ArUco tag, 40 mm black square in a one-cell white margin. Turned 90° because gz maps the texture onto a box top a quarter turn round -->
         <visual name="tag"><pose>0.065 0 0.0005 0 0 1.5707963</pose>
           <geometry><box><size>0.05333 0.05333 0.001</size></box></geometry>
           <material><diffuse>1 1 1 1</diffuse>
@@ -148,7 +134,6 @@
         <collision name="wall3"><pose>0.0000 -0.0285 0.015 0 0 0</pose><geometry><box><size>0.054 0.003 0.03</size></box></geometry></collision>
         <visual name="wall3_visual"><pose>0.0000 -0.0285 0.015 0 0 0</pose><geometry><box><size>0.054 0.003 0.03</size></box></geometry>
           <material><ambient>0.1 0.1 0.8 1</ambient><diffuse>0.1 0.1 0.8 1</diffuse></material></visual>
-        <!-- visual only: the ArUco tag, 40 mm black square in a one-cell white margin. Turned 90° because gz maps the texture onto a box top a quarter turn round -->
         <visual name="tag"><pose>0.065 0 0.0005 0 0 1.5707963</pose>
           <geometry><box><size>0.05333 0.05333 0.001</size></box></geometry>
           <material><diffuse>1 1 1 1</diffuse>
@@ -156,17 +141,10 @@
       </link>
     </model>
 
-    <!--
-      ArUco tags (DICT_4X4_50) that sort_cubes.py reads: the anchors (IDs 0 and 1) fix the frame of
-      reference, so their poses here must match ANCHORS there. Each bin's tag (IDs 10, 11, 12 for red,
-      green, blue) lies 65 mm out from its centre, so the bins can go anywhere in reach. The PNGs:
-      python3 -c "import cv2; d = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50); [cv2.imwrite(f'aruco_{i}.png', cv2.copyMakeBorder(cv2.aruco.generateImageMarker(d, i, 300), 50, 50, 50, 50, cv2.BORDER_CONSTANT, value=255)) for i in (0, 1, 10, 11, 12)]"
-    -->
     <model name="anchor_0">
       <static>true</static>
       <pose>0.05 0.3 0 0 0 0</pose>
       <link name="link">
-        <!-- visual only: the ArUco tag, 60 mm black square in a one-cell white margin. Turned 90° because gz maps the texture onto a box top a quarter turn round -->
         <visual name="tag"><pose>0 0 0.0005 0 0 1.5707963</pose>
           <geometry><box><size>0.08000 0.08000 0.001</size></box></geometry>
           <material><diffuse>1 1 1 1</diffuse>
@@ -177,7 +155,6 @@
       <static>true</static>
       <pose>0.38 -0.3 0 0 0 0</pose>
       <link name="link">
-        <!-- visual only: the ArUco tag, 60 mm black square in a one-cell white margin. Turned 90° because gz maps the texture onto a box top a quarter turn round -->
         <visual name="tag"><pose>0 0 0.0005 0 0 1.5707963</pose>
           <geometry><box><size>0.08000 0.08000 0.001</size></box></geometry>
           <material><diffuse>1 1 1 1</diffuse>
@@ -185,13 +162,6 @@
       </link>
     </model>
 
-    <!-- Overhead camera, straight down: image up is +x and image right is -y -->
-    <!--
-      Where a cube can be picked: tcp_q() reaches it at grasp and travel height, as sort_cubes.py
-      requires. Only for the Gazebo view: visibility flag bit 1, which the overhead camera's mask
-      leaves out, so detection never sees it. No collision.
-      shortcut: points copied from tcp_q()'s reach, regenerate them if the IK or joint limits change.
-    -->
     <model name="reach_area">
       <static>true</static>
       <pose>0 0 0.0005 0 0 0</pose>
@@ -255,8 +225,6 @@
       <static>true</static>
       <pose>0.12 -0.07 0.8 0 1.5707963 0</pose>
       <link name="link">
-        <!-- Only for the Gazebo view: within the 0.05 m near clip, so the camera never sees itself,
-             and casting no shadow on the table it watches. The link looks along its +x, down. -->
         <visual name="body">
           <pose>-0.02 0 0 0 0 0</pose>
           <geometry><box><size>0.03 0.06 0.04</size></box></geometry>
@@ -276,7 +244,7 @@
           <camera>
             <camera_info_topic>overhead_camera/camera_info</camera_info_topic>
             <horizontal_fov>1.0</horizontal_fov>
-            <visibility_mask>4294967293</visibility_mask>  <!-- all but bit 1: not reach_area -->
+            <visibility_mask>4294967293</visibility_mask>
             <image><width>640</width><height>480</height><format>R8G8B8</format></image>
             <clip><near>0.05</near><far>3</far></clip>
           </camera>

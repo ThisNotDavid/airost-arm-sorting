@@ -1,11 +1,4 @@
 #!/usr/bin/env python3
-"""Check the arm in Gazebo, with sim.launch.py already running.
-
-    ros2 launch fabri_arm_description sim.launch.py          # add gui:=false to run headless
-    ros2 run fabri_arm_description sim_check.py
-
-Each check prints PASS or FAIL with its numbers. The exit code is 1 if any check fails.
-"""
 import math
 import subprocess
 import sys
@@ -37,17 +30,14 @@ from sort_cubes import CLOSED, CUBE, DEG, HOLD_MIN
 
 ARM = ['waist_joint', 'shoulder_joint', 'elbow_joint', 'wrist_roll_joint', 'wrist_pitch_joint']
 
-# Firmware IK, moveToPos() in my-first-robotic-arm codes/servo.c (as in test/test_firmware_fk.py)
-LINK = 12.0  # cm, upper arm and forearm
+LINK = 12.0
 OFFSET = {'waist_joint': 90, 'shoulder_joint': 90, 'elbow_joint': 45, 'wrist_pitch_joint': 90}
-# Wrist targets (cm from the shoulder) from test/test_firmware_fk.py, raised where needed so the
-# fingertips (13 cm below the wrist when pointing down) stay clear of the ground
 TARGETS = [(0, 15, 5), (15, 0, 5), (-10, 10, 4), (10, 12, 3), (0, 18, 10)]
 
-CUBE_MASS = 0.019          # kg, solid PLA
-CUBE_AZIMUTH = 17.5 * DEG  # midway between the base legs at -20° and 55°
-CUBE_REACH = 13.0          # cm, wrist centre in front of the shoulder
-LIFT = 6.0                 # cm
+CUBE_MASS = 0.019
+CUBE_AZIMUTH = 17.5 * DEG
+CUBE_REACH = 13.0
+LIFT = 6.0
 CUBE_SDF = f"""<?xml version="1.0"?>
 <sdf version="1.6"><model name="test_cube"><link name="link">
   <inertial><mass>{CUBE_MASS}</mass>
@@ -63,7 +53,6 @@ CUBE_SDF = f"""<?xml version="1.0"?>
 
 
 def firmware_q(x, y, z):
-    """URDF joint angles (rad) that the firmware would command for a wrist target in cm."""
     h = math.hypot(x, y)
     b = math.degrees(math.atan2(y, x))
     l = math.hypot(z, h)
@@ -88,9 +77,9 @@ class Checker(Node):
     def __init__(self, world='arm_test', name='sim_check'):
         super().__init__(name, parameter_overrides=[
             Parameter('use_sim_time', Parameter.Type.BOOL, True)])
-        self.joints = {}      # name -> (position, velocity, effort)
-        self.samples = None   # list of joint dicts while recording
-        self.limits = {}      # name -> (lower, upper, effort)
+        self.joints = {}
+        self.samples = None
+        self.limits = {}
         self.results = []
         self.target = {j: 0.0 for j in ARM}
         self.create_subscription(JointState, 'joint_states', self.on_joints, 50)
@@ -100,13 +89,10 @@ class Checker(Node):
         self.tf_listener = TransformListener(self.tf, self)
         self.arm = ActionClient(self, FollowJointTrajectory, 'arm_controller/follow_joint_trajectory')
         self.grip = ActionClient(self, FollowJointTrajectory, 'gripper_controller/follow_joint_trajectory')
-        self.poses = {}       # Gazebo model or link name -> gz Pose, links relative to their model
-        # Gazebo services and ground-truth poses come straight from gz-transport
+        self.poses = {}
         self.world = f'/world/{world}'
         self.gz = GzNode()
         self.gz.subscribe(Pose_V, f'{self.world}/pose/info', self.on_poses)
-
-    # ---- plumbing ----
 
     def on_joints(self, msg):
         for i, name in enumerate(msg.name):
@@ -127,8 +113,6 @@ class Checker(Node):
         return False
 
     def gz_call(self, service, request):
-        """Call a Gazebo service that answers with a Boolean. Through the gz CLI: a request from
-        this process can stall behind the pose callback and time out."""
         out = subprocess.run(
             ['gz', 'service', '-s', f'{self.world}/{service}', '--reqtype', f'gz.msgs.{type(request).__name__}',
              '--reptype', 'gz.msgs.Boolean', '--timeout', '5000',
@@ -137,7 +121,7 @@ class Checker(Node):
         return 'data: true' in out
 
     def destroy_node(self):
-        self.gz.unsubscribe(f'{self.world}/pose/info')  # a pose callback during interpreter exit crashes it
+        self.gz.unsubscribe(f'{self.world}/pose/info')
         super().destroy_node()
 
     def on_urdf(self, msg):
@@ -157,7 +141,6 @@ class Checker(Node):
         return future.result()
 
     def sleep(self, seconds):
-        """Wait in sim time, so a slow simulation still gets the full time."""
         start = self.now()
         end = time.time() + 10 * seconds + 10
         while self.now() - start < seconds and time.time() < end:
@@ -177,7 +160,6 @@ class Checker(Node):
         return self.joints[joint][0]
 
     def move(self, duration, **targets):
-        """Run a one-point trajectory, then settle for 0.5 s. Returns the joint samples."""
         self.target.update(targets)
         goal = FollowJointTrajectory.Goal()
         goal.trajectory.joint_names = ARM
@@ -194,8 +176,6 @@ class Checker(Node):
         return samples
 
     def gripper(self, position, duration=1.0):
-        """Open or close. The URDF caps the torque at the SG90's 0.18 N m, and stopping on an object
-        counts as success. Returns the joint effort and whether it stopped short (stalled)."""
         goal = FollowJointTrajectory.Goal()
         goal.trajectory.joint_names = ['gripper_joint']
         goal.trajectory.points = [JointTrajectoryPoint(
@@ -212,8 +192,7 @@ class Checker(Node):
         return self.tf.lookup_transform('base_link', child, Time()).transform
 
     def entity(self, name):
-        """Success, position and z-axis of a Gazebo model, or of a link in the arm's frame."""
-        self.sleep(0.05)  # let a fresh pose message arrive
+        self.sleep(0.05)
         pose = self.poses.get(name)
         if pose is None:
             return False, None, None
@@ -221,7 +200,6 @@ class Checker(Node):
         return True, np.array([p.x, p.y, p.z]), z_axis(pose.orientation)
 
     def cube_offset(self):
-        """Cube centre relative to the tcp, and the cube's tilt in degrees."""
         _, cube, up = self.entity('test_cube')
         tcp = self.transform('tcp').translation
         return cube - np.array([tcp.x, tcp.y, tcp.z]), math.degrees(math.acos(min(1.0, abs(up[2])))), cube
@@ -232,7 +210,6 @@ class Checker(Node):
 
 
 def run(node):
-    # 1. Spawn: joints, limits and controllers come up
     end = time.time() + 60
     needed = ARM + ['gripper_joint']
     while time.time() < end and not (node.limits and all(j in node.joints for j in needed)):
@@ -245,7 +222,6 @@ def run(node):
     if not node.results[-1]:
         return
 
-    # 2. Hold home. The arm may have sagged before the controllers started, so go home first.
     node.move(3.0, **{j: 0.0 for j in ARM})
     samples = node.record(5.0)
     drift = max(abs(s[j][0]) for s in samples for j in ARM) / DEG
@@ -254,7 +230,6 @@ def run(node):
                f'max deviation {drift:.2f}°, mean efforts ' +
                ', '.join(f'{j.split("_joint")[0]} {e:+.3f}' for j, e in effort.items()) + ' N m')
 
-    # 3. Sweep each arm joint to 80 % of each limit and back
     for j in ARM:
         lower, upper, limit = node.limits[j]
         lines, ok = [], True
@@ -274,7 +249,6 @@ def run(node):
             node.move(duration, **{j: 0.0})
         node.check(f'3 sweep {j}', ok, ' | '.join(lines))
 
-    # 4. Worst-case gravity loads, held for 3 s
     for name, pose, joint in [
             ('arm level forward', {'shoulder_joint': -85 * DEG}, 'shoulder_joint'),
             ('forearm level', {'elbow_joint': 90 * DEG}, 'elbow_joint'),
@@ -289,7 +263,6 @@ def run(node):
                    f'max deviation {dev:.2f}°, {joint} holds {load:.3f} N m = {100 * load / limit:.0f} % of {limit} N m')
         node.move(2.5, **{j: 0.0 for j in ARM})
 
-    # 5. Firmware IK targets: joints reach them and the gripper points down
     for x, y, z in TARGETS:
         q = firmware_q(x, y, z)
         node.move(3.0, **q)
@@ -300,7 +273,6 @@ def run(node):
                    f'max joint error {error:.2f}°, gripper {tilt:.2f}° from straight down')
     node.move(3.0, **{j: 0.0 for j in ARM})
 
-    # 6. Gripper opens and closes, the mimic finger follows, and the 4-bar keeps the jaws upright
     for name, position in (('open', node.limits['gripper_joint'][1]), ('closed', 0.0)):
         result = node.gripper(position)
         g, f = node.pos('gripper_joint'), node.mimic_finger()
@@ -313,7 +285,6 @@ def run(node):
                    f'{"missing" if f is None else f"{f / DEG:.1f}°"}, effort {result.effort:.3f} N m, '
                    f'jaws {jaws[0]:.1f}° and {jaws[1]:.1f}° off the gripper axis')
 
-    # 7. Pick up a cube
     cube_lift(node)
     ok, base1, _ = node.entity('fabri_arm')
     node.check('1b arm still fixed to the world', ok and np.linalg.norm(base1 - base0) < 0.001,
@@ -324,8 +295,8 @@ def cube_lift(node):
     shoulder_z = node.transform('upper_arm_link').translation.z
     home_tcp = node.transform('tcp').translation
     home_wrist = node.transform('gripper_base_link').translation
-    tcp_reach = home_tcp.z - home_wrist.z          # wrist centre to tcp along the gripper
-    b = CUBE_AZIMUTH + 90 * DEG                    # firmware base angle
+    tcp_reach = home_tcp.z - home_wrist.z
+    b = CUBE_AZIMUTH + 90 * DEG
     fx, fy = CUBE_REACH * math.cos(b), CUBE_REACH * math.sin(b)
 
     def pose(tcp_z):
@@ -336,7 +307,7 @@ def cube_lift(node):
     node.move(3.0, **pose(grasp_z + LIFT / 100))
     node.move(2.0, **pose(grasp_z))
     tcp = node.transform('tcp').translation
-    grasp_z += CUBE / 2 - tcp.z                    # correct for the CAD offsets once
+    grasp_z += CUBE / 2 - tcp.z
     node.move(1.5, **pose(grasp_z))
     tcp = node.transform('tcp').translation
     tcp_grasp = np.array([tcp.x, tcp.y, tcp.z])
@@ -356,14 +327,14 @@ def cube_lift(node):
 
     node.move(2.0, **pose(grasp_z))
     closed = node.gripper(CLOSED)
-    held_q = node.pos('gripper_joint')             # sort_cubes.py's test for a held cube
+    held_q = node.pos('gripper_joint')
     grip_offset, grip_tilt, _ = node.cube_offset()
 
     node.move(2.0, **pose(grasp_z + LIFT / 100))
     lift_offset, lift_tilt, _ = node.cube_offset()
-    shift = lift_offset - grip_offset                 # how the cube moved in the jaws while lifting
+    shift = lift_offset - grip_offset
     slip, tilt, worst_tilt, end = 0.0, lift_tilt, max(grip_tilt, lift_tilt), node.now() + 3.0
-    while node.now() < end:                           # and whether it keeps moving while held
+    while node.now() < end:
         offset, tilt, cube = node.cube_offset()
         slip = max(slip, np.linalg.norm(offset - lift_offset))
         worst_tilt = max(worst_tilt, tilt)

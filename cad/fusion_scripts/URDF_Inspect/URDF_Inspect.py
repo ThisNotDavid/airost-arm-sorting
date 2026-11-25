@@ -1,9 +1,3 @@
-"""URDF_Inspect - read-only dump of the active Fusion design's structure.
-
-Writes C:\\airost\\fusion_export\\inspect_report.json with the occurrence tree,
-every joint (root, nested, as-built), rigid groups and document info.
-Usable as a Fusion script (run) or from another script (main(app)).
-"""
 import adsk.core
 import adsk.fusion
 import json
