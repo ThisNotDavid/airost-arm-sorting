@@ -48,13 +48,13 @@
     </model>
 
     <!--
-      Sorting scene. Cubes sit on a loading lane at azimuth 20°, faces towards the arm (its roll
+      Sorting scene. Cubes sit at irregular spots in reach, faces towards the arm (its roll
       joint can't turn the gripper about vertical). Bins are open-topped, 60 mm across and 30 mm
       tall, at 0.21 m from the waist axis, clear of the base legs (about -90°, -18° and 54°, out to
       0.176 m). sort_cubes.py finds the bins and the camera pose from the ArUco tags below.
     -->
     <model name="blue_cube">
-      <pose>0.112763 0.041042 0.013500000000000002 0 0 0.349066</pose>
+      <pose>0.128025 0.022574 0.0135 0 0 0.174533</pose>
       <link name="link">
         <inertial><mass>0.019</mass>
           <inertia><ixx>1.9792e-06</ixx><iyy>1.9792e-06</iyy><izz>1.9792e-06</izz></inertia></inertial>
@@ -65,7 +65,7 @@
       </link>
     </model>
     <model name="red_cube">
-      <pose>0.145652 0.053013 0.013500000000000002 0 0 0.349066</pose>
+      <pose>0.195630 0.041582 0.0135 0 0 0.209440</pose>
       <link name="link">
         <inertial><mass>0.019</mass>
           <inertia><ixx>1.9792e-06</ixx><iyy>1.9792e-06</iyy><izz>1.9792e-06</izz></inertia></inertial>
@@ -76,7 +76,7 @@
       </link>
     </model>
     <model name="green_cube">
-      <pose>0.178542 0.064984 0.013500000000000002 0 0 0.349066</pose>
+      <pose>0.131064 0.091772 0.0135 0 0 0.610865</pose>
       <link name="link">
         <inertial><mass>0.019</mass>
           <inertia><ixx>1.9792e-06</ixx><iyy>1.9792e-06</iyy><izz>1.9792e-06</izz></inertia></inertial>

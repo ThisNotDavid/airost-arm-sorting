@@ -31,7 +31,7 @@ from sim_check import ARM, CUBE, DEG, Checker
 from sort_cubes import BIN_HEIGHT, BIN_SIZE, BIN_WALL, Sorter, box, camera_pose, detect_cubes
 
 COLOURS = ['red', 'green', 'blue']
-LANE = 20 * DEG                 # loading lane azimuth, as in worlds/sort.world
+LANE = 20 * DEG                 # azimuth of the out-of-reach cube in check 6, clear of the legs and bins
 SCATTER_R = (0.12, 0.22)        # m from the waist axis, inside the 0.256 m grasp reach
 # Between the base legs at -17° and 55° (9.6 mm half-width, out to 0.176 m), clear of them by a 45° cube's
 # half-diagonal plus 3 mm at the inner radius, and of the bins

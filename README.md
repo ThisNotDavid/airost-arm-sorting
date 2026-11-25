@@ -156,7 +156,14 @@ ros2 launch fabri_arm_moveit_config move_group.launch.py      # MoveIt, and RViz
 ros2 run fabri_arm_description sort_cubes.py
 ```
 
-The sort world has a red, a green and a blue 25 mm cube on a loading lane, an open-topped bin of each colour, and a camera 0.8 m up. ArUco tags lie flat on the table. Each bin has one beside it, whose ID gives the bin's colour (10 red, 11 green, 12 blue) and whose corners give its position and heading. Two anchor tags (0 and 1) lie at measured spots, and their 8 corners give the camera's pose through `solvePnP`. Neither the bins nor the camera has a hardcoded position, so a real webcam doesn't have to be mounted exactly. ArUco rather than QR because of the resolution: from 0.8 m a pixel is about 1.3 mm, so a 40 mm QR code gets 1.4 px per module and can't be read, while a 4×4 ArUco tag gets 5 px per cell.
+RViz's Detections panel shows what the camera found on each look. To see that cube positions aren't hardcoded, move a cube while the arm is busy, by dragging it in Gazebo or from a fourth shell. On its next look from home the sorter goes to the new spot:
+
+```bash
+gz service -s /world/sort/set_pose --reqtype gz.msgs.Pose --reptype gz.msgs.Boolean --timeout 2000 \
+  --req 'name: "green_cube", position: {x: 0.17, y: 0.13, z: 0.0135}'
+```
+
+The sort world has a red, a green and a blue 25 mm cube at irregular spots in reach, an open-topped bin of each colour, and a camera 0.8 m up. ArUco tags lie flat on the table. Each bin has one beside it, whose ID gives the bin's colour (10 red, 11 green, 12 blue) and whose corners give its position and heading. Two anchor tags (0 and 1) lie at measured spots, and their 8 corners give the camera's pose through `solvePnP`. Neither the bins nor the camera has a hardcoded position, so a real webcam doesn't have to be mounted exactly. ArUco rather than QR because of the resolution: from 0.8 m a pixel is about 1.3 mm, so a 40 mm QR code gets 1.4 px per module and can't be read, while a 4×4 ArUco tag gets 5 px per cell.
 
 `sort_cubes.py` exits with an error if a bin is missing or out of reach. It then repeats until the camera sees no cube left, and exits with an error naming any cube it can't reach:
 1. It goes home and takes an image. The first image also gives the camera's pose and the bins. OpenCV thresholds each colour in HSV and keeps blobs the size of a cube's top face, which drops the bins and any cube already in one.
