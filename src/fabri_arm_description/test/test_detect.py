@@ -16,8 +16,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 from sort_cubes import (ANCHOR_SIZE, ANCHORS, BIN_HEIGHT, BIN_MARKERS, BIN_TAG_SIZE, CUBE, MARKERS,  # noqa: E402
-                        TAG_OFFSET, bin_offset, camera_pose, detect_bins, detect_cubes, pixels, table_points,
-                        tag_corners)
+                        TAG_OFFSET, bin_offset, camera_pose, detect_bins, detect_cubes, pixels, reach_mask,
+                        table_points, tag_corners)
 
 F = 320 / math.tan(0.5)
 K = [F, 0.0, 320.0, 0.0, F, 240.0, 0.0, 0.0, 1.0]
@@ -210,6 +210,15 @@ def test_a_cube_touching_its_bin_is_found():
     # A bin is blanked in its own colour only, so a cube in the wrong bin stays in view
     [(colour, _, _)] = detect_cubes(image(*walls(BLUE), cube(200, 200, RED)), STRAIGHT, {'blue': (bx, by, 0.0)})
     assert colour == 'red'
+
+
+def test_reach_mask_matches_tcp_q():
+    reach = reach_mask(STRAIGHT, (480, 640))
+    for (x, y), reachable in (((0.15, 0.05), True),    # in front of the arm
+                              ((0.30, 0.0), False),    # past the 0.256 m reach
+                              ((-0.05, 0.02), False)):  # behind the waist, past its ±90° limit
+        [(u, v)] = pixels(STRAIGHT, [(x, y, CUBE / 2)])
+        assert reach[round(v), round(u)] == reachable, (x, y)
 
 
 def test_empty_image():

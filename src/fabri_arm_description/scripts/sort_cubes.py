@@ -206,10 +206,30 @@ def detect_bins(bgr, cam):
     return bins
 
 
-def annotate(bgr, cam, cubes, bins, pick=None):
+def reach_mask(cam, shape):
+    """Where in the image (bool, shape h×w) a cube's centre could be picked: tcp_q() reaches it at the
+    grasp and at travel height, the test run() puts each cube to.
+    """
+    v, u = np.mgrid[:shape[0], :shape[1]]
+    ok = []
+    for x, y in table_points(cam, np.column_stack([u.ravel(), v.ravel()]), CUBE / 2):
+        try:
+            tcp_q(x, y, CUBE / 2), tcp_q(x, y, ABOVE)
+            ok.append(True)
+        except ValueError:
+            ok.append(False)
+    return np.reshape(ok, shape)
+
+
+def annotate(bgr, cam, cubes, bins, pick=None, reach=None):
     """A copy of the camera image showing what the sorter found: each cube and bin, labelled with its
-    colour and place (mm), and an arrow from the cube being picked to the bin its colour chose."""
+    colour and place (mm), an arrow from the cube being picked to the bin its colour chose, and the
+    part of the table the arm can't reach (reach_mask()'s) darkened."""
     img = bgr.copy()
+    if reach is not None:
+        img[~reach] //= 2
+        edge = cv2.findContours(reach.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]
+        cv2.drawContours(img, edge, -1, (255, 255, 255), 1, cv2.LINE_AA)
     ink = {'red': (40, 40, 230), 'green': (40, 180, 40), 'blue': (230, 110, 30)}  # BGR
 
     def px(*points):  # OpenCV's drawing wants plain int tuples
@@ -387,6 +407,7 @@ class Sorter(Node):
         # Neither the camera nor the bins move, so one look at home finds both
         view = self.look()
         cam = camera_pose(view, self.k, self.d)
+        reach = reach_mask(cam, view.shape[:2])
         bins = detect_bins(view, cam)
         for colour in BIN_MARKERS.values():
             if colour not in bins:
@@ -423,7 +444,7 @@ class Sorter(Node):
             missed += blocked
             seen = sorted((s for s in seen if s[0] not in blocked), key=lambda s: misses[s[0]])
             pick = seen[0] if seen and cycle < MAX_CYCLES else None
-            shown = self.bridge.cv2_to_imgmsg(annotate(view, cam, found, bins, pick), 'bgr8')
+            shown = self.bridge.cv2_to_imgmsg(annotate(view, cam, found, bins, pick, reach), 'bgr8')
             shown.header = self.image.header
             self.detections.publish(shown)
             if not seen:
