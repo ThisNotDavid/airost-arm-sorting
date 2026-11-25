@@ -28,7 +28,8 @@ from moveit_msgs.srv import GetStateValidity
 from sensor_msgs.msg import JointState
 
 from sim_check import ARM, Checker
-from sort_cubes import BIN_HEIGHT, BIN_SIZE, BIN_WALL, CUBE, DEG, Sorter, box, camera_pose, detect_cubes
+from sort_cubes import (BIN_HEIGHT, BIN_SIZE, BIN_WALL, CUBE, DEG, Sorter, bin_offset, box, camera_pose,
+                        detect_cubes)
 
 COLOURS = ['red', 'green', 'blue']
 LANE = 20 * DEG                 # azimuth of the out-of-reach cube in check 6, clear of the legs and bins
@@ -50,10 +51,6 @@ TURNS = [0, 25, 45]             # degrees each cube is turned from facing the ar
 
 def yaw(q):
     return math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
-
-
-def xyz(pose):
-    return np.array([pose.position.x, pose.position.y, pose.position.z])
 
 
 def polar(r, azimuth):
@@ -164,10 +161,8 @@ def run(node, seed):
     # 4. Every cube inside the walls of its own bin
     node.sleep(1.0)
     for colour in COLOURS:
-        cube, bin_pose = node.poses.get(f'{colour}_cube'), node.poses.get(f'{colour}_bin')
-        d = xyz(cube) - xyz(bin_pose)
-        a = -yaw(bin_pose.orientation)
-        dx, dy = d[0] * math.cos(a) - d[1] * math.sin(a), d[0] * math.sin(a) + d[1] * math.cos(a)
+        cube, b = node.poses.get(f'{colour}_cube'), node.poses.get(f'{colour}_bin')
+        dx, dy = bin_offset(cube.position.x, cube.position.y, (b.position.x, b.position.y, yaw(b.orientation)))
         inside = max(abs(dx), abs(dy)) < BIN_SIZE / 2 - BIN_WALL and cube.position.z < BIN_HEIGHT
         node.check(f'4 {colour} cube in the {colour} bin', inside,
                    f'{1000 * dx:+.0f}, {1000 * dy:+.0f} mm from the bin centre, '

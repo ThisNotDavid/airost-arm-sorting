@@ -15,6 +15,7 @@ out of reach, a cube is out of reach or cubes are left after MAX_CYCLES.
 import math
 import sys
 import time
+from collections import Counter
 
 import cv2
 import numpy as np
@@ -245,6 +246,13 @@ def box(name, primitives):
     return obj
 
 
+def bin_offset(x, y, bin_pose):
+    """Where (x, y) lies from a bin's centre along the bin's own x and y (m). bin_pose is (x, y, yaw)."""
+    bx, by, a = bin_pose
+    dx, dy = x - bx, y - by
+    return dx * math.cos(a) + dy * math.sin(a), dy * math.cos(a) - dx * math.sin(a)
+
+
 def bin_walls(colour, cx, cy, a):
     half, inner = (BIN_SIZE - BIN_WALL) / 2, BIN_SIZE - 2 * BIN_WALL
     walls = []
@@ -391,6 +399,7 @@ class Sorter(Node):
                 return False
         self.apply(world=[bin_walls(c, *pose) for c, pose in bins.items()])
 
+        misses = Counter()  # by colour, so a cube that can't be picked waits behind the others
         for cycle in range(MAX_CYCLES + 1):  # the last one only looks, so the last pick counts
             self.gripper(OPEN)
             if not self.move(home):
@@ -405,6 +414,13 @@ class Sorter(Node):
                 except ValueError as e:
                     self.get_logger().error(f'cannot reach the {colour} cube at ({x:.3f}, {y:.3f}): {e}')
                     missed.append(colour)
+            # A drop into a bin that holds a cube of another colour would bury that cube out of sight
+            blocked = {c for c, _, _ in seen for o, x, y in found
+                       if o != c and max(map(abs, bin_offset(x, y, bins[c]))) < BIN_SIZE / 2 - BIN_WALL}
+            for colour in blocked:
+                self.get_logger().error(f'the {colour} bin holds a cube of another colour')
+            missed += blocked
+            seen = sorted((s for s in seen if s[0] not in blocked), key=lambda s: misses[s[0]])
             pick = seen[0] if seen and cycle < MAX_CYCLES else None
             shown = self.bridge.cv2_to_imgmsg(annotate(view, cam, found, bins, pick), 'bgr8')
             shown.header = self.image.header
@@ -429,6 +445,7 @@ class Sorter(Node):
                 self.gripper(CLOSED)
             if not (reached and self.holding()):  # blocked by a corner, knocked away or misjudged: look again
                 self.get_logger().error(f'missed the {colour} cube')
+                misses[colour] += 1
                 self.remove([name])  # the jaws may be inside its box, and MoveIt won't plan a move out of one
                 self.cubes.remove(name)
                 continue

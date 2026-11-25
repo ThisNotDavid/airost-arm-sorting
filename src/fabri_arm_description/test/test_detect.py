@@ -16,7 +16,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 from sort_cubes import (ANCHOR_SIZE, ANCHORS, BIN_HEIGHT, BIN_MARKERS, BIN_TAG_SIZE, CUBE, MARKERS,  # noqa: E402
-                        TAG_OFFSET, camera_pose, detect_bins, detect_cubes, pixels, table_points, tag_corners)
+                        TAG_OFFSET, bin_offset, camera_pose, detect_bins, detect_cubes, pixels, table_points,
+                        tag_corners)
 
 F = 320 / math.tan(0.5)
 K = [F, 0.0, 320.0, 0.0, F, 240.0, 0.0, 0.0, 1.0]
@@ -119,6 +120,12 @@ def test_a_bin_without_its_tag_is_not_found():
     two = {c: BINS[c] for c in ('red', 'blue')}
     img = tags_image(STRAIGHT, two)
     assert detect_bins(img, camera_pose(img, K, D)).keys() == two.keys()
+
+
+def test_bin_offset_is_in_the_bins_frame():
+    # A bin turned 90° has its x along world +y
+    assert bin_offset(0.10, 0.22, (0.10, 0.20, math.pi / 2)) == pytest.approx((0.02, 0.0))
+    assert bin_offset(0.09, 0.20, (0.10, 0.20, math.pi / 2)) == pytest.approx((0.0, 0.01))
 
 
 def test_tags_are_not_cubes():
