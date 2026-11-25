@@ -32,12 +32,8 @@ RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-reco
       git nano sudo mesa-utils \
     && rm -rf /var/lib/apt/lists/*
 
-# The NVIDIA runtime adds the host's GPU device group (GID 989 on the dev laptop)
-# to the container. Give it a name so bash doesn't warn "cannot find name for group ID".
 # Ubuntu 24.04+ images ship an "ubuntu" user with UID 1000, which would clash with ours.
-ARG HOST_GPU_GID=989
 RUN (userdel -r ubuntu 2>/dev/null || true) \
- && (getent group ${HOST_GPU_GID} || groupadd --gid ${HOST_GPU_GID} hostgpu) \
  && groupadd --gid ${USER_GID} ${USERNAME} \
  && useradd -m -s /bin/bash --uid ${USER_UID} --gid ${USER_GID} ${USERNAME} \
  && echo "${USERNAME} ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/${USERNAME}

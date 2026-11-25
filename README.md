@@ -96,7 +96,7 @@ glxinfo -B | grep renderer      # your NVIDIA GPU, or llvmpipe without one
 colcon test --packages-select fabri_arm_description && colcon test-result --verbose
 ```
 
-The tests check the URDF against the inverse kinematics in the real arm's firmware, and the camera detection on synthetic images. The last line should read `Summary: 45 tests, 0 errors, 0 failures, 0 skipped`.
+The tests check the URDF against the inverse kinematics in the real arm's firmware, and the camera detection on synthetic images. The last line should read `Summary: 47 tests, 0 errors, 0 failures, 0 skipped`.
 
 A fresh clone has no meshes for the arm, because the CAD's licence doesn't allow publishing them (see [cad/README.md](cad/README.md)). The arm is then drawn and simulated with boxes and a cylinder, and everything still runs. [src/fabri_arm_description/meshes/README.md](src/fabri_arm_description/meshes/README.md) explains how to make them from the CAD.
 

@@ -134,6 +134,13 @@ def test_tcp_ik_matches_urdf(robot, target):
     assert math.degrees(math.acos(min(1.0, -gripper_dir[2]))) < 0.5  # rounding can put it past 1
 
 
+def test_tcp_q_limits_match_urdf(robot):
+    from sort_cubes import DEG, LIMITS
+    for joint, (lower, upper) in LIMITS.items():
+        limit = robot.joint_map[joint].limit
+        assert (lower * DEG, upper * DEG) == pytest.approx((limit.lower, limit.upper)), joint
+
+
 @pytest.mark.parametrize('target', [(0.40, 0.0, 0.0), (-0.15, 0.0, 0.05), (0.03, 0.0, 0.0125)])
 def test_tcp_ik_rejects_unreachable(target):
     from sort_cubes import tcp_q

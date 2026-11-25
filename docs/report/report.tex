@@ -57,7 +57,7 @@
 \end{titlepage}
 
 \begin{abstract}
-Automated sorting is safer to develop in simulation than on hardware, where untested code can damage the arm and its surroundings. This project simulates a 5-axis hobby robotic arm in ROS~2 that sorts a red, a green and a blue cube into bins of matching colour. The arm is modelled on a design I had already built and programmed on real hardware, so the simulation is checked against working firmware. An overhead camera is the only source of cube positions: OpenCV finds each cube and its colour, and the colour alone chooses the bin. The bins, and the camera's own pose, are found from ArUco tags rather than fixed coordinates, the brief's optional extra. An analytic inverse kinematics on the real CAD geometry turns each target into joint angles, and MoveIt plans every move around the bins. In Gazebo the camera locates the cubes within \qty{1.1}{\milli\metre} and the bins within \qty{1.2}{\milli\metre}. An end-to-end test that scatters and turns the cubes and swaps the bins passed all 14 checks on five random layouts. A copy of the sorter with the cube positions hardcoded failed it.
+Automated sorting is safer to develop in simulation than on hardware, where untested code can damage the arm and its surroundings. This project simulates a 5-axis hobby robotic arm in ROS~2 that sorts a red, a green and a blue cube into bins of matching colour. The arm is modelled on a design I had already built and programmed on real hardware, so the simulation is checked against working firmware. An overhead camera is the only source of cube positions: OpenCV finds each cube and its colour, and the colour alone chooses the bin. The bins, and the camera's own pose, are found from ArUco tags rather than fixed coordinates, the brief's optional extra. An analytic inverse kinematics on the real CAD geometry turns each target into joint angles, and MoveIt plans every move around the bins. In Gazebo the camera locates the cubes within \qty{1.1}{\milli\metre} and the bins within \qty{1.2}{\milli\metre}. An end-to-end test that scatters and turns the cubes and swaps the bins passed all 14 checks on five random layouts, although one of them had failed earlier the same day when a cube slipped out of the jaws mid-carry. A copy of the sorter with the cube positions hardcoded failed it.
 \end{abstract}
 
 \tableofcontents
@@ -424,7 +424,7 @@ A sorter that exits with success while a cube is unsorted is worse than one that
 \subsection{Test layers}
 The code was written test-first: each test was seen failing before the code that passes it.
 \begin{description}
-  \item[Unit tests] (45, about a second, \code{colcon test}). The URDF against the firmware IK, \code{tcp\_q()} against the URDF, the grasp threshold against the jaw geometry, and \code{detect\_cubes()}, \code{camera\_pose()} and \code{detect\_bins()} on synthetic images, with the tags warped in through a camera looking straight down and one tilted \ang{10}, and bins at poses unlike the world's.
+  \item[Unit tests] (45, about a second, \code{colcon test}). The URDF against the firmware IK, \code{tcp\_q()} and its joint limits against the URDF, the grasp threshold against the jaw geometry, the rule against dropping a cube into a bin that holds another colour, and \code{detect\_cubes()}, \code{camera\_pose()} and \code{detect\_bins()} on synthetic images, with the tags warped in through a camera looking straight down and one tilted \ang{10}, and bins at poses unlike the world's.
   \item[Physics checks] (\code{sim\_check.py}, 20 checks, about \qty{3}{\minute}). Against a running simulation: the arm holds still at home, sweeps each joint to \qty{80}{\percent} of its limits, holds the worst gravity loads, reaches the firmware's targets with the gripper down, opens and closes the gripper with the jaws upright, and lifts a cube \qty{6}{\centi\metre} with at most \ang{5} of tilt.
   \item[End-to-end check] (\code{sort\_check.py}, 14 checks, about a minute). It scatters the cubes at random spots in reach, turned \ang{0}, \ang{25} and \ang{45} from square, and checks that the camera finds each within \qty{1.5}{\milli\metre} of where Gazebo put it. It then moves the bins into a different colour order, leaves the stale objects of a crashed run in MoveIt, runs the sorter, and checks with Gazebo's ground truth that every cube lies inside the bin of its colour. Finally it puts a cube out of reach and checks that the sorter fails.
 \end{description}
@@ -451,7 +451,7 @@ A test of ``nothing is hardcoded'' should fail a sorter that hardcodes something
     Sorter with hardcoded cube positions, seed 4 & 9/14 & 2026-11-25 \\
     \code{sim\_check.py} cube lift, 10 runs & 9 passes & 2026-11-22 \\
     \midrule
-    Fresh clone: \code{colcon test} & 45 passed & 2026-11-25 \\
+    Fresh clone: \code{colcon test} & all 45 passed & 2026-11-25 \\
     Fresh clone: demo, with the GPU & sorted in \qty{50}{\second} & 2026-11-25 \\
     Fresh clone: demo, software rendering & sorted in \qty{51}{\second} & 2026-11-25 \\
     Fresh clone: red and blue bins swapped & sorted & 2026-11-25 \\
@@ -484,7 +484,7 @@ A test of ``nothing is hardcoded'' should fail a sorter that hardcodes something
 
 % ---------------------------------------------------------------------------
 \section{Conclusion}
-The project meets the brief and its optional extra in simulation. A model of a real 5-axis arm, checked against its own firmware, sorts three coloured cubes into bins of matching colour in Gazebo. The camera is the only source of cube positions, the cube's detected colour alone chooses the bin, and the bins and the camera's pose are found from ArUco tags. MoveIt plans each move around the bins with the held cube attached. The automated end-to-end test scatters and turns the cubes and swaps the bins, passed on five random layouts, and fails a sorter with hardcoded positions.
+The project meets the brief and its optional extra in simulation. A model of a real 5-axis arm, checked against its own firmware, sorts three coloured cubes into bins of matching colour in Gazebo. The camera is the only source of cube positions, the cube's detected colour alone chooses the bin, and the bins and the camera's pose are found from ArUco tags. MoveIt plans each move around the bins with the held cube attached. The automated end-to-end test scatters and turns the cubes and swaps the bins. It passed on five random layouts, although seed 5 had failed once that day when a cube slipped out of the jaws, and it fails a sorter with hardcoded positions.
 
 The brief's requirements map to the project as follows.
 \begin{center}

@@ -8,7 +8,6 @@ IMAGE=airost-lyrical
 NAME=airost
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 WS="$(dirname "$SCRIPT_DIR")"   # repo root = colcon workspace, mounted as ~/ws
-mkdir -p "$WS/src"
 
 if [[ "$1" == "rebuild" ]] || ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
   docker build \

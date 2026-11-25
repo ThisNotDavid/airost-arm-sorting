@@ -274,6 +274,13 @@ def bin_offset(x, y, bin_pose):
     return dx * math.cos(a) + dy * math.sin(a), dy * math.cos(a) - dx * math.sin(a)
 
 
+def blocked_bins(seen, found, bins):
+    """Colours in seen whose bin holds a cube of another colour. seen and found are (colour, x, y) lists,
+    bins detect_bins()'s. A drop into such a bin would bury that cube out of the camera's sight."""
+    return {c for c, _, _ in seen for o, x, y in found
+            if o != c and max(map(abs, bin_offset(x, y, bins[c]))) < BIN_SIZE / 2 - BIN_WALL}
+
+
 def bin_walls(colour, cx, cy, a):
     half, inner = (BIN_SIZE - BIN_WALL) / 2, BIN_SIZE - 2 * BIN_WALL
     walls = []
@@ -436,9 +443,7 @@ class Sorter(Node):
                 except ValueError as e:
                     self.get_logger().error(f'cannot reach the {colour} cube at ({x:.3f}, {y:.3f}): {e}')
                     missed.append(colour)
-            # A drop into a bin that holds a cube of another colour would bury that cube out of sight
-            blocked = {c for c, _, _ in seen for o, x, y in found
-                       if o != c and max(map(abs, bin_offset(x, y, bins[c]))) < BIN_SIZE / 2 - BIN_WALL}
+            blocked = blocked_bins(seen, found, bins)
             for colour in blocked:
                 self.get_logger().error(f'the {colour} bin holds a cube of another colour')
             missed += blocked
