@@ -29,6 +29,12 @@ fi
 # allowed too. +local: would let every local process in. Works under XWayland too.
 xhost +SI:localuser:"$(id -un)" >/dev/null
 
+# Without the NVIDIA Container Toolkit, --gpus fails, so Mesa renders in software instead
+GPU=()
+if docker info 2>/dev/null | grep -q nvidia; then
+  GPU=(--gpus all -e NVIDIA_DRIVER_CAPABILITIES=all -e __NV_PRIME_RENDER_OFFLOAD=1 -e __GLX_VENDOR_LIBRARY_NAME=nvidia)
+fi
+
 # ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST keeps ROS 2 discovery off the lab Wi-Fi, so other people's
 # nodes on domain 0 can't see or drive yours. Remove it for a networked robot.
 # QT_ENABLE_HIGHDPI_SCALING=0: with a fractional scale (GNOME text scaling sets Xft.dpi), RViz's 3D
@@ -37,14 +43,11 @@ xhost +SI:localuser:"$(id -un)" >/dev/null
 docker run -it --rm \
   --name "$NAME" \
   --net=host --ipc=host \
-  --gpus all \
+  "${GPU[@]}" \
   -e DISPLAY="$DISPLAY" \
   -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST \
   -e QT_X11_NO_MITSHM=1 \
   -e QT_ENABLE_HIGHDPI_SCALING=0 \
-  -e NVIDIA_DRIVER_CAPABILITIES=all \
-  -e __NV_PRIME_RENDER_OFFLOAD=1 \
-  -e __GLX_VENDOR_LIBRARY_NAME=nvidia \
   -v /tmp/.X11-unix:/tmp/.X11-unix:rw \
   -v "$WS":/home/david/ws \
   "$IMAGE"

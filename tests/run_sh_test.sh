@@ -10,7 +10,8 @@ export FAKE_DIR
 trap 'rm -rf "$FAKE_DIR"' EXIT
 failures=0
 
-# Fake docker: "ps" lists airost while the running marker exists, "rm" removes it.
+# Fake docker: "ps" lists airost while the running marker exists, "rm" removes it,
+# "info" lists the nvidia runtime while the gpu marker exists.
 # Every other call succeeds, so "image inspect" says the image is already built.
 cat > "$FAKE_DIR/docker" <<'EOF'
 #!/usr/bin/env bash
@@ -24,6 +25,14 @@ then
 elif [ "$1" = rm ]
 then
   rm -f "$FAKE_DIR/running"
+elif [ "$1" = info ]
+then
+  if [ -e "$FAKE_DIR/gpu" ]
+  then
+    echo " Runtimes: runc io.containerd.runc.v2 nvidia"
+  else
+    echo " Runtimes: runc io.containerd.runc.v2"
+  fi
 fi
 exit 0
 EOF
@@ -34,13 +43,16 @@ echo "xhost $*" >> "$FAKE_DIR/log"
 EOF
 chmod +x "$FAKE_DIR/docker" "$FAKE_DIR/xhost"
 
-# run_case <running|stopped> [run.sh args...]
+# run_case <running|stopped|gpu> [run.sh args...]   gpu: stopped, and Docker has the nvidia runtime
 run_case() {
-  rm -f "$FAKE_DIR/running"
+  rm -f "$FAKE_DIR/running" "$FAKE_DIR/gpu"
   : > "$FAKE_DIR/log"
   if [ "$1" = running ]
   then
     touch "$FAKE_DIR/running"
+  elif [ "$1" = gpu ]
+  then
+    touch "$FAKE_DIR/gpu"
   fi
   shift
   PATH="$FAKE_DIR:$PATH" bash "$ROOT/docker/run.sh" "$@" </dev/null >/dev/null 2>&1
@@ -49,6 +61,19 @@ run_case() {
 # The docker sub-commands that matter, in call order, e.g. "build rm run"
 order() {
   grep -oE '^docker (build|rm|run|exec)' "$FAKE_DIR/log" | cut -d' ' -f2 | paste -sd' '
+}
+
+# docker run was called with this pattern among its arguments
+run_has() {
+  grep -qE "^docker run .*$1" "$FAKE_DIR/log"
+}
+
+gpu_flags() {
+  run_has ' --gpus all ' && run_has ' -e __NV_PRIME_RENDER_OFFLOAD=1 ' && run_has ' -e __GLX_VENDOR_LIBRARY_NAME=nvidia '
+}
+
+no_gpu_flags() {
+  run_has ' airost-lyrical$' && ! run_has '(--gpus|__NV_|__GLX_|NVIDIA_)'
 }
 
 check() {
@@ -80,6 +105,12 @@ check "C: rebuild replaces the running container (got: $(order))" \
 run_case running
 check "D: second terminal attaches and kills nothing (got: $(order))" \
   test "$(order)" = "exec"
+
+run_case gpu
+check "E: with the NVIDIA runtime, the container gets the GPU" gpu_flags
+
+run_case stopped
+check "F: without it, no GPU flags, so docker run doesn't fail" no_gpu_flags
 
 if [ "$failures" -gt 0 ]
 then
