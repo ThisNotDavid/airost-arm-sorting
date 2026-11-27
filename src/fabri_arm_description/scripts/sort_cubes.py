@@ -190,6 +190,14 @@ def annotate(bgr, cam, cubes, bins, pick=None, reach=None):
     return img
 
 
+def trajectory(joints, positions, seconds):
+    goal = FollowJointTrajectory.Goal()
+    goal.trajectory.joint_names = joints
+    goal.trajectory.points = [JointTrajectoryPoint(
+        positions=positions, velocities=[0.0] * len(joints), time_from_start=Duration(seconds=seconds).to_msg())]
+    return goal
+
+
 def box(name, primitives):
     obj = CollisionObject(id=name, operation=CollisionObject.ADD)
     obj.header.frame_id = 'world'
@@ -289,11 +297,9 @@ class Sorter(Node):
         return self.move(tcp_q(x, y, z), speed)
 
     def gripper(self, position):
-        goal = FollowJointTrajectory.Goal()
-        goal.trajectory.joint_names = ['gripper_joint']
-        goal.trajectory.points = [JointTrajectoryPoint(
-            positions=[position], velocities=[0.0], time_from_start=Duration(seconds=1.0).to_msg())]
-        handle = self.wait(self.grip.send_goal_async(goal))
+        handle = self.wait(self.grip.send_goal_async(trajectory(['gripper_joint'], [position], 1.0)))
+        if not handle.accepted:
+            raise RuntimeError('gripper goal rejected')
         self.wait(handle.get_result_async())
         self.sleep(0.3)
 

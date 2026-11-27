@@ -8,23 +8,12 @@ import numpy as np
 import pytest
 from urdf_parser_py.urdf import URDF
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+from sim_check import OFFSET, firmware_q  # noqa: E402
+from sort_cubes import CLOSED, CUBE, DEG, HOLD_MIN, LIMITS, tcp_q  # noqa: E402
+
 XACRO = Path(__file__).resolve().parents[1] / 'urdf' / 'arm.urdf.xacro'
-ARM = FORE = 12.0
-OFFSET = {'waist_joint': 90, 'shoulder_joint': 90, 'elbow_joint': 45, 'wrist_pitch_joint': 90}
 TARGETS = [(0, 15, 5), (15, 0, 5), (-10, 10, -3), (10, 12, 0), (0, 18, 10)]
-
-
-def firmware_ik(x, y, z):
-    h = math.hypot(x, y)
-    b = math.degrees(math.atan2(y, x))
-    l = math.hypot(z, h)
-    phi = math.degrees(math.atan2(z, h))
-    theta1 = math.degrees(math.acos((FORE**2 + l * l - ARM**2) / (2 * FORE * l)))
-    theta2 = math.degrees(math.acos((FORE**2 + ARM**2 - l * l) / (2 * FORE * ARM)))
-    servo = {'waist_joint': b, 'shoulder_joint': theta1 + phi,
-             'elbow_joint': 225 - theta2, 'wrist_pitch_joint': 180 - theta1 - theta2 - phi}
-    assert all(0 <= s <= 180 for s in servo.values()), servo
-    return servo, theta2
 
 
 def rot(axis, q):
@@ -70,8 +59,9 @@ def elevation(v, facing, normal):
 
 @pytest.mark.parametrize('target', TARGETS)
 def test_firmware_ik_matches_urdf(robot, target):
-    servo, theta2 = firmware_ik(*target)
-    q = {name: math.radians(servo[name] - OFFSET[name]) for name in OFFSET}
+    q = firmware_q(*target)
+    servo = {name: q[name] / DEG + OFFSET[name] for name in OFFSET}
+    theta2 = 225 - servo['elbow_joint']
     pose = fk(robot, q)
 
     shoulder = pose['upper_arm_link']
@@ -94,9 +84,6 @@ def test_firmware_ik_matches_urdf(robot, target):
     assert np.linalg.norm(wrist[1] - want) < 0.005
 
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
-
-
 def polar(r, azimuth_deg, z):
     a = math.radians(azimuth_deg)
     return (r * math.cos(a), r * math.sin(a), z)
@@ -109,7 +96,6 @@ TCP_TARGETS = ([polar(r, a, z) for r, a in ((0.13, 10), (0.20, 12), (0.16, 35)) 
 
 @pytest.mark.parametrize('target', TCP_TARGETS)
 def test_tcp_ik_matches_urdf(robot, target):
-    from sort_cubes import tcp_q
     pose = fk(robot, tcp_q(*target))
     assert np.linalg.norm(pose['tcp'][1] - np.array(target)) < 0.001
     gripper_dir = pose['gripper_base_link'][0] @ np.array([0, 0, 1.0])
@@ -117,7 +103,6 @@ def test_tcp_ik_matches_urdf(robot, target):
 
 
 def test_tcp_q_limits_match_urdf(robot):
-    from sort_cubes import DEG, LIMITS
     for joint, (lower, upper) in LIMITS.items():
         limit = robot.joint_map[joint].limit
         assert (lower * DEG, upper * DEG) == pytest.approx((limit.lower, limit.upper)), joint
@@ -125,7 +110,6 @@ def test_tcp_q_limits_match_urdf(robot):
 
 @pytest.mark.parametrize('target', [(0.40, 0.0, 0.0), (-0.15, 0.0, 0.05), (0.03, 0.0, 0.0125)])
 def test_tcp_ik_rejects_unreachable(target):
-    from sort_cubes import tcp_q
     with pytest.raises(ValueError):
         tcp_q(*target)
 
@@ -146,8 +130,6 @@ def jaw_boxes(robot, grip):
 
 
 def test_hold_min_between_empty_and_held(robot):
-    from sort_cubes import CLOSED, CUBE, HOLD_MIN
-
     def gap(grip):
         (_, l_hi), (r_lo, _) = sorted(jaw_boxes(robot, grip), key=lambda b: b[0][1])
         return r_lo[1] - l_hi[1]

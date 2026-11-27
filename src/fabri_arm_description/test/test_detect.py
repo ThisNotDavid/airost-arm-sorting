@@ -1,6 +1,7 @@
 import math
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import cv2
 import numpy as np
@@ -8,7 +9,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 from sort_cubes import (ANCHOR_SIZE, ANCHORS, BIN_HEIGHT, BIN_MARKERS, BIN_SIZE, BIN_TAG_SIZE, CUBE,  # noqa: E402
-                        MARKERS, TAG_OFFSET, bin_offset, blocked_bins, camera_pose, detect_bins, detect_cubes,
+                        MARKERS, TAG_OFFSET, Sorter, bin_offset, blocked_bins, camera_pose, detect_bins, detect_cubes,
                         pixels, reach_mask, table_points, tag_corners)
 
 F = 320 / math.tan(0.5)
@@ -206,6 +207,14 @@ def test_reach_mask_matches_tcp_q():
                               ((-0.05, 0.02), False)):
         [(u, v)] = pixels(STRAIGHT, [(x, y, CUBE / 2)])
         assert reach[round(v), round(u)] == reachable, (x, y)
+
+
+def test_a_rejected_gripper_goal_is_an_error():
+    handle = SimpleNamespace(accepted=False, get_result_async=lambda: None)
+    node = SimpleNamespace(grip=SimpleNamespace(send_goal_async=lambda goal: None), wait=lambda future: handle,
+                           sleep=lambda seconds: None)
+    with pytest.raises(RuntimeError, match='rejected'):
+        Sorter.gripper(node, 0.0)
 
 
 def test_empty_image():

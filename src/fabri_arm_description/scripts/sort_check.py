@@ -19,7 +19,7 @@ from sort_cubes import (BIN_HEIGHT, BIN_SIZE, BIN_WALL, CUBE, DEG, Sorter, bin_o
                         detect_cubes)
 
 COLOURS = ['red', 'green', 'blue']
-LANE = 20 * DEG
+OUT_AZ = 20 * DEG
 SCATTER_R = (0.12, 0.22)
 SCATTER_AZ = (5 * DEG, 40 * DEG)
 SPACING = 0.065
@@ -141,7 +141,7 @@ def run(node, seed):
     node.check('5 arm still fixed to the world', np.linalg.norm(base1 - base0) < 0.001,
                f'base moved {1000 * np.linalg.norm(base1 - base0):.2f} mm')
 
-    ok = place(node, 'red', *polar(OUT_OF_REACH, LANE), LANE)
+    ok = place(node, 'red', *polar(OUT_OF_REACH, OUT_AZ), OUT_AZ)
     for colour in ('green', 'blue'):
         b = node.poses[f'{colour}_bin']
         ok &= place(node, colour, b.position.x, b.position.y, yaw(b.orientation))

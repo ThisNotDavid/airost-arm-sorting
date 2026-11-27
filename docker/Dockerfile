@@ -16,10 +16,8 @@ RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-reco
       ros-lyrical-joint-state-publisher-gui \
       ros-lyrical-rqt-joint-trajectory-controller \
       ros-lyrical-cv-bridge \
-      ros-lyrical-vision-opencv \
       python3-opencv \
       python3-colcon-common-extensions \
-      python3-pip \
       git nano sudo mesa-utils \
     && rm -rf /var/lib/apt/lists/*
 
@@ -32,7 +30,6 @@ USER ${USERNAME}
 WORKDIR /home/${USERNAME}/ws
 
 RUN echo 'source /opt/ros/lyrical/setup.bash' >> ~/.bashrc \
- && echo '[ -f ~/ws/install/setup.bash ] && source ~/ws/install/setup.bash' >> ~/.bashrc \
- && rosdep update
+ && echo '[ -f ~/ws/install/setup.bash ] && source ~/ws/install/setup.bash' >> ~/.bashrc
 
 CMD ["bash"]

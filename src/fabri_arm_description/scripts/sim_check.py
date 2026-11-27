@@ -15,7 +15,6 @@ from gz.msgs.pose_v_pb2 import Pose_V
 from gz.transport import Node as GzNode
 from google.protobuf import text_format
 from rclpy.action import ActionClient
-from rclpy.duration import Duration
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, QoSProfile
@@ -23,10 +22,9 @@ from rclpy.time import Time
 from sensor_msgs.msg import JointState
 from std_msgs.msg import String
 from tf2_ros import Buffer, TransformListener
-from trajectory_msgs.msg import JointTrajectoryPoint
 from urdf_parser_py.urdf import URDF
 
-from sort_cubes import CLOSED, CUBE, DEG, HOLD_MIN
+from sort_cubes import CLOSED, CUBE, DEG, HOLD_MIN, trajectory
 
 ARM = ['waist_joint', 'shoulder_joint', 'elbow_joint', 'wrist_roll_joint', 'wrist_pitch_joint']
 
@@ -161,13 +159,8 @@ class Checker(Node):
 
     def move(self, duration, **targets):
         self.target.update(targets)
-        goal = FollowJointTrajectory.Goal()
-        goal.trajectory.joint_names = ARM
-        goal.trajectory.points = [JointTrajectoryPoint(
-            positions=[self.target[j] for j in ARM], velocities=[0.0] * len(ARM),
-            time_from_start=Duration(seconds=duration).to_msg())]
         self.samples = []
-        handle = self.wait(self.arm.send_goal_async(goal))
+        handle = self.wait(self.arm.send_goal_async(trajectory(ARM, [self.target[j] for j in ARM], duration)))
         if not handle.accepted:
             raise RuntimeError('arm goal rejected')
         self.wait(handle.get_result_async(), timeout=duration * 10 + 20)
@@ -176,11 +169,7 @@ class Checker(Node):
         return samples
 
     def gripper(self, position, duration=1.0):
-        goal = FollowJointTrajectory.Goal()
-        goal.trajectory.joint_names = ['gripper_joint']
-        goal.trajectory.points = [JointTrajectoryPoint(
-            positions=[position], velocities=[0.0], time_from_start=Duration(seconds=duration).to_msg())]
-        handle = self.wait(self.grip.send_goal_async(goal))
+        handle = self.wait(self.grip.send_goal_async(trajectory(['gripper_joint'], [position], duration)))
         if not handle.accepted:
             raise RuntimeError('gripper goal rejected')
         self.wait(handle.get_result_async(), timeout=30)
@@ -205,8 +194,7 @@ class Checker(Node):
         return cube - np.array([tcp.x, tcp.y, tcp.z]), math.degrees(math.acos(min(1.0, abs(up[2])))), cube
 
     def mimic_finger(self):
-        name = next((n for n in self.joints if n.startswith('finger_right_joint')), None)
-        return name and self.pos(name)
+        return self.joints.get('finger_right_joint', [None])[0]
 
 
 def run(node):

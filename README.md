@@ -96,7 +96,7 @@ glxinfo -B | grep renderer      # your NVIDIA GPU, or llvmpipe without one
 colcon test --packages-select fabri_arm_description && colcon test-result --verbose
 ```
 
-The tests check the URDF against the inverse kinematics in the real arm's firmware, and the camera detection on synthetic images. The last line should read `Summary: 47 tests, 0 errors, 0 failures, 0 skipped`.
+The tests check the URDF against the inverse kinematics in the real arm's firmware, and the camera detection on synthetic images. The last line should read `Summary: 48 tests, 0 errors, 0 failures, 0 skipped`.
 
 A fresh clone has no meshes for the arm, because the CAD's licence doesn't allow publishing them (see [cad/README.md](cad/README.md)). The arm is then drawn and simulated with boxes and a cylinder, and everything still runs. [src/fabri_arm_description/meshes/README.md](src/fabri_arm_description/meshes/README.md) explains how to make them from the CAD.
 
@@ -114,7 +114,6 @@ Next: [run the demo](#run-the-demo).
 
 | What you see | What to do |
 |---|---|
-| The first build stops at `rosdep update` with `The read operation timed out` | A network blip. Run `./docker/run.sh` again. The finished steps are cached, so it carries on from there. |
 | `permission denied while trying to connect to the Docker daemon socket` | You aren't in the `docker` group yet. Log out and back in. |
 | `could not connect to display`, `unable to open display` or `Authorization required` | Install `xhost` (step 3), and start `run.sh` from a terminal on the desktop, not over SSH. |
 | `Package 'fabri_arm_description' not found` | Build and source the workspace (step 5). |
@@ -231,7 +230,7 @@ cd ~/ws && colcon build --packages-select fabri_arm_description
 ros2 launch fabri_arm_description display.launch.py
 ```
 
-RViz opens with a slider window for each joint. All sliders at zero is the firmware's home pose, with the arm straight up. The gripper slider opens the jaws from 0 (closed) to 0.72 rad (about 41 mm apart). The arm's STL meshes aren't in this repo because of the CAD licence. Without them the arm is drawn with boxes and a cylinder. [src/fabri_arm_description/meshes/README.md](src/fabri_arm_description/meshes/README.md) explains how to generate them from the CAD export.
+RViz opens with a slider window for each joint. All sliders at zero is the firmware's home pose, with the arm straight up. The gripper slider opens the jaws from 0 (closed) to 0.72 rad (about 37 mm apart). The arm's STL meshes aren't in this repo because of the CAD licence. Without them the arm is drawn with boxes and a cylinder. [src/fabri_arm_description/meshes/README.md](src/fabri_arm_description/meshes/README.md) explains how to generate them from the CAD export.
 
 `colcon test --packages-select fabri_arm_description` checks the URDF against the firmware's inverse kinematics.
 
