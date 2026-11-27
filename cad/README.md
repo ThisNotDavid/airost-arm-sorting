@@ -18,5 +18,3 @@ The scripts expect this layout under `C:\airost`:
 2. In `C:\airost\fusion_scripts`, run `python -I build_ros2_package.py` (needs numpy and scipy). It groups the parts into links as `link_map.json` says, which also sets the joint names, limits and mass overrides, and writes `C:\airost\ros2_ws\src\robotic_arm_description\`.
 3. `python verify_package.py` checks that package offline and renders a few poses to `C:\airost\fusion_export\renders\`.
 4. Zip the `robotic_arm_description` folder itself (the zip must hold the folder, not just its contents) as `robotic_arm_description.zip` and save it in the repo root. Git ignores it.
-
-A physical build of this arm, with STM32 firmware and inverse-kinematics joystick control: https://github.com/ThisNotDavid/my-first-robotic-arm

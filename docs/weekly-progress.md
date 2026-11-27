@@ -111,7 +111,7 @@ The arm in Gazebo Classic with the test cube:
 - **Solved:** the design's licence is Cults "Private use", so the CAD and the meshes stay out of this public repo (`cad/README.md` says where to get the CAD). Anyone cloning the repo gets the arm drawn and simulated with boxes and a cylinder.
 - **Solved:** the export had swapped the wrist roll and pitch names, and the roll comes first in the chain.
 - **Solved:** a held cube tilted in the gripper. The export's simplified collision shape filled the gaps between the base legs, and its welded fingers closed in a V. The gripper is now modelled as its real 4-bar linkage, rebuilt from the pin holes in the mesh, and the cube is held flat (under 1° of tilt).
-- **Found:** the CAD shows two offsets the firmware ignores. The shoulder shaft is 13.9 mm in front of the base axis and the forearm is 122.3 mm long, so firmware targets land about 16 mm off on the real arm.
+- **Found:** the CAD shows two offsets the firmware ignores. The shoulder shaft is 13.9 mm in front of the base axis and the forearm is 122.3 mm long, so firmware targets land about 16 mm off on the CAD geometry.
 - **Open:** to check with the mentor whether it is fine that the public repo shows the arm as simple shapes.
 
 </td>
@@ -263,6 +263,10 @@ RViz during a carry. The held cube (purple) is attached to the gripper, and Move
 - Fixed a bias in the cube positions. Away from the point under the camera, a cube's blob takes in its near side faces too, so its centre lies half a cube up, not on the top face. Mapping blobs at that height cut the error from 0.9–2.5 mm to 0.5–1.1 mm.
 - Audited the code and fixed, test-first, three ways the sorter could stop early or report success with a cube not sorted. A red or green cube knocked behind the arm's base was ignored, because every blob there was taken to be the arm's blue gripper. A cube touching the outside of its own bin merged with the bin's blob and was ignored too. One cube that couldn't be picked used up every cycle, so the other two were never tried. Fixing the last one let the arm drop a cube onto one lying in the wrong bin, which hid it from the camera, so the sorter now refuses to drop into a bin that holds a cube of another colour.
 - The detections image now darkens the part of the table the arm can't reach, worked out from the same IK test the sorter uses, and the overhead camera is drawn in Gazebo.
+- Added the Fusion 360 export scripts to the repo, so the CAD-to-URDF step can be reproduced.
+- Rewrote the README's installation as numbered steps with a demo section. The GPU is now optional.
+- Wrote the final report (`docs/report/report.pdf`).
+- Reviewed the code. The sorter now fails on a rejected gripper command, `cad_to_home.py` no longer deletes the meshes before it opens the zip, and duplicated or unused code is gone.
 
 </td>
 </tr>
@@ -276,6 +280,10 @@ RViz during a carry. The held cube (purple) is attached to the gripper, and Move
 - [cd2875d](https://github.com/ThisNotDavid/airost-arm-sorting/commit/cd2875d), [610e2cc](https://github.com/ThisNotDavid/airost-arm-sorting/commit/610e2cc), [52a4a87](https://github.com/ThisNotDavid/airost-arm-sorting/commit/52a4a87): the audit fixes. `colcon test` passes 42/42, with each new test seen failing first. With a red cube put in the blue bin, before the fix the arm tried red on all 6 cycles and never touched green or blue. After it, green was sorted, blue was held back with "the blue bin holds a cube of another colour", and the run ended with an error. After the fixes, `sort_check.py` passed 14/14 for all of seeds 1 to 5, with every cube within 14 mm of its bin's centre. Seed 5's pass is partly luck, because the cube that came out of the jaws earlier is a random event.
 - The sorter with hardcoded cube positions, seed 4: 9/14. It closed its jaws on the empty spot six times ("missed the blue cube"), left every cube outside its bin, and never reported the cube put out of reach. The camera check still passed, because it runs the detector itself.
 - The default world, with the green cube moved from (131, 92) mm to (170, 130) mm as the arm set off to pick the red one: the next look found it at (171, 131) mm, and all three cubes were sorted.
+- [cf0c132](https://github.com/ThisNotDavid/airost-arm-sorting/commit/cf0c132): the Fusion 360 export scripts. They are the versions that made the zip in use.
+- [3f048b7](https://github.com/ThisNotDavid/airost-arm-sorting/commit/3f048b7), [5a8e9f5](https://github.com/ThisNotDavid/airost-arm-sorting/commit/5a8e9f5): the optional GPU and the new installation steps. On a fresh clone with the image built from scratch, 45 tests pass, the demo sorts all three cubes with the GPU (50 s) and without it (51 s), swapping two bins works, and `sort_check.py 1` passes 14/14.
+- [0440c80](https://github.com/ThisNotDavid/airost-arm-sorting/commit/0440c80): the final report, 17 pages.
+- [fa58d47](https://github.com/ThisNotDavid/airost-arm-sorting/commit/fa58d47): the review fixes. `colcon test` passes 48/48, also in an image built from the new Dockerfile. `sort_check.py` passed 14/14 for seeds 1 to 4. `sim_check.py` passed 19/20 once, the cube lift failing with 40.6° of tilt, then 20/20 four times.
 
 The sorter's first look. It picks the red cube first, and the green one is still at its starting spot:
 
