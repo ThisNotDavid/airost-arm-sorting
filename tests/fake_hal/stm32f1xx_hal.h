@@ -8,6 +8,23 @@ typedef struct {
     int unused;
 } GPIO_TypeDef;
 
+typedef struct {
+    int unused;
+} TIM_HandleTypeDef;
+
+typedef struct {
+    int unused;
+} I2C_HandleTypeDef;
+
+typedef enum {
+    HAL_OK = 0,
+    HAL_ERROR,
+    HAL_BUSY,
+    HAL_TIMEOUT
+} HAL_StatusTypeDef;
+
+#define I2C_MEMADD_SIZE_8BIT 0x00000001U
+
 extern GPIO_TypeDef fake_gpioa;
 #define GPIOA (&fake_gpioa)
 
@@ -25,5 +42,7 @@ typedef enum {
 void HAL_GPIO_WritePin(GPIO_TypeDef *port, uint16_t pin, GPIO_PinState state);
 GPIO_PinState HAL_GPIO_ReadPin(GPIO_TypeDef *port, uint16_t pin);
 void HAL_Delay(uint32_t ms);
+uint32_t HAL_GetTick(void);
+HAL_StatusTypeDef HAL_I2C_Mem_Write(I2C_HandleTypeDef *hi2c, uint16_t DevAddress, uint16_t MemAddress, uint16_t MemAddSize, uint8_t *pData, uint16_t Size, uint32_t Timeout);
 
 #endif
