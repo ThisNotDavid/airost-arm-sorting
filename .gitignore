@@ -19,6 +19,10 @@ src/fabri_arm_description/meshes/*.[sS][tT][lL]
 /robotic_arm_description.zip
 /airost.zip
 
+# 江协科技 remote kit (schematic and Keil projects), vendor copyright: keep local, never publish
+/遥控器程序/
+/遥控器-V2.0.pdf
+
 # LaTeX build files (docs/report, built with latexmk)
 docs/report/*.aux
 docs/report/*.fdb_latexmk

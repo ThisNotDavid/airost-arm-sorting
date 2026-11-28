@@ -11,11 +11,12 @@ AIROST 26/27 internship, IoT/ROS track. The final report is [docs/report/report.
 ├── cad/                        # CAD export scripts, and where the arm's Fusion 360 file goes (third-party, not in git)
 ├── docker/                     # Dockerfile + run script for the ROS 2 Lyrical environment
 ├── docs/                       # Weekly progress, project brief and final report
+├── firmware/arm/               # Blue Pill firmware for the real arm, driven by a wireless remote
 ├── src/                        # ROS 2 packages (colcon workspace source folder)
 │   ├── fabri_arm_description/  # The arm: URDF from the CAD, RViz display, Gazebo simulation, sorting and checks
 │   ├── fabri_arm_moveit_config/  # MoveIt 2 config for the arm: planning groups, limits, controllers
 │   └── panda_move_to_xyz/      # MoveIt 2 node that moves the Panda's gripper to an XYZ target
-└── tests/                      # Host-side tests for docker/run.sh
+└── tests/                      # Host-side tests for docker/run.sh and the arm firmware
 ```
 
 The repo root is also the colcon workspace. It is mounted into the container at `~/ws`, so `colcon build` output (`build/`, `install/`, `log/`) lands here and is ignored by git.
@@ -273,6 +274,49 @@ The sort world has a red, a green and a blue 25 mm cube at irregular spots in re
 4. The arm picks the cube, with the held cube attached to the gripper in MoveIt so it clears the bin walls, and drops it in the bin of the **detected** colour. Nothing in the code says which cube goes where. The gripper's angle after closing shows whether the jaws stopped on a cube, and if they didn't, or the cube drops on the way, the arm looks again.
 
 In the detections image, the part of the table the arm can't reach is darkened: every pixel, cast to a cube's centre height, goes through the same IK test as each cube.
+
+## Wireless remote (real arm)
+
+The real arm can be driven by a 2.4 GHz handheld remote (a 江协科技 kit: STM32F103C8T6, nRF24L01+ with a PA/LNA, two joysticks, 12 buttons, OLED). The remote's radio is nRF24, not Bluetooth, so it can't talk to the BlueBee on the arm's UART header. The arm gets its own nRF24L01 module, and the BlueBee stays for status messages. `firmware/arm/` is the arm's firmware from [my-first-robotic-arm](https://github.com/ThisNotDavid/my-first-robotic-arm) with the onboard joysticks replaced by the radio.
+
+### Wiring
+
+An nRF24L01 module (the plain PCB-antenna one is enough) goes on the potentiometer header, which carries PA0–PA5, 3.3 V and GND:
+
+| nRF24L01 | VCC | GND | CE | CSN | SCK | MOSI | MISO | IRQ |
+|---|---|---|---|---|---|---|---|---|
+| Blue Pill | 3.3 V | GND | PA0 | PA1 | PA2 | PA3 | PA4 | not connected |
+
+Measure the header's 3.3 V pin before plugging the module in, because 5 V destroys it. Solder a 10–100 µF capacitor and a 100 nF capacitor across VCC and GND right at the module's pins. The servos share the board's supply, and an nRF24 drops packets or resets on a noisy supply.
+
+### Flashing
+
+1. **Remote:** flash the kit's stock example `02-遥控器控制平衡车` (from the kit's download, not in this repo) through an ST-Link. `03` also works if you never press K9.
+2. **Arm:** STM32CubeIDE 2.x no longer generates code itself, so open `firmware/arm/roboticArm.ioc` in STM32CubeMX and generate the project for STM32CubeIDE. Copy the `.c` files into `Core/Src` and the `.h` files into `Core/Inc`, replacing `main.c` and `main.h`, then build and flash in CubeIDE. An existing project must be regenerated from this `.ioc`, because its generated interrupt and MSP files still set up the ADC, which this version removes.
+
+### Controls
+
+| Remote | Arm |
+|---|---|
+| left stick, sideways | target x |
+| left stick, up and down | target y |
+| right stick, up and down | target z |
+| right stick, sideways | gripper |
+| K1 | target back home, straight up |
+
+The sticks move the target at up to 6 cm/s, and the gripper at up to 60°/s. If no packet arrives for 300 ms, the target stops where it is. The remote's OLED shows `Sig:` from 0 to 10, the number of its last 10 packets the arm acknowledged.
+
+### Checks
+
+`tests/firmware_test.sh` runs on the host in under a second. It checks the radio driver against a simulated nRF24 on the five pins, and the stick, home and link-loss logic. On the bench, with the servo supply off at first:
+1. **Supply:** with the servos moving, scope VCC at the module's pins with a short ground spring. Expect less than about 100 mV peak to peak.
+2. **SPI:** on a logic analyser (PA1–PA4), a read of register `RF_CH` shows MOSI 0x05 then 0xFF, and MISO the status byte then 0x02.
+3. **Link:** the remote shows `Sig:10` with the arm on, and `Sig:00` with it off. CubeIDE's Live Expressions show each packet in `radio_pkt`.
+4. **Directions:** each stick moves one axis. If an axis runs backwards, swap its sign in `remote_task()` (`firmware/arm/joystick.c`).
+5. **Link loss:** hold a stick and switch the remote off. The arm stops within about 300 ms.
+6. **Everything else:** the calibration sweep (PB12 button) and the BlueBee's start-up messages still work.
+
+Every stock remote of this kit uses the same radio address on the same channel, so an identical remote nearby can drive the arm too. To stop that, change the 5 address bytes in `firmware/arm/radio.c` and in the remote's project together.
 
 ## Weekly progress
 
