@@ -24,6 +24,7 @@
 #include "servo.h"
 #include "joystick.h"
 #include "radio.h"
+#include "link.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -33,7 +34,9 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-
+#define RX_RING 64
+#define SLEW_STEP 2.0
+#define SLEW_MS 20
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -56,6 +59,13 @@ double y = 0.0;
 double z = 24.0;
 double clawAngle = 0.0;
 uint8_t is_checkAngle = 0;
+volatile uint8_t rx_ring[RX_RING];
+volatile uint8_t rx_head = 0;
+uint8_t rx_tail = 0;
+uint8_t rx_byte;
+double link_servo[LINK_SERVOS];
+double servo_now[LINK_SERVOS];
+uint8_t link_on = 0;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -80,6 +90,19 @@ void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin) {
 	if (GPIO_Pin == GPIO_PIN_12) {
 		is_checkAngle ^= 1;
 	}
+}
+
+void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart) {
+	if (huart->Instance != USART1)	return;
+	if ((uint8_t)(rx_head - rx_tail) < RX_RING) {
+		rx_ring[rx_head % RX_RING] = rx_byte;
+		rx_head++;
+	}
+	HAL_UART_Receive_IT(&huart1, &rx_byte, 1);
+}
+
+void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart) {
+	if (huart->Instance == USART1)	HAL_UART_Receive_IT(&huart1, &rx_byte, 1);
 }
 /* USER CODE END 0 */
 
@@ -121,6 +144,7 @@ int main(void)
   HAL_TIM_Base_Start_IT(&htim2);
   Servo_Init();
   radio_init_rx();
+  HAL_UART_Receive_IT(&huart1, &rx_byte, 1);
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -130,15 +154,28 @@ int main(void)
 	  static uint32_t last = 0;
 	  uint32_t now = HAL_GetTick();
 
-	  if (!is_checkAngle) {
-		  if (now - last >= 30) {
+	  if (is_checkAngle) {
+		  checkAngle();
+	  } else {
+		  while (rx_tail != rx_head) {
+			  if (link_feed(rx_ring[rx_tail % RX_RING], link_servo) && !link_on) {
+				  getServos(servo_now);
+				  link_on = 1;
+			  }
+			  rx_tail++;
+		  }
+		  if (link_on) {
+			  if (now - last >= SLEW_MS) {
+				  link_slew(servo_now, link_servo, SLEW_STEP);
+				  setServos(servo_now);
+				  last = now;
+			  }
+		  } else if (now - last >= 30) {
 			  remote_task(radio_receive(radio_pkt) ? radio_pkt : NULL, now, &x, &y, &z, &clawAngle);
 			  moveToPos(x, y, z);
 			  setClawAngle(clawAngle);
 			  last = now;
 		  }
-	  } else {
-		  checkAngle();
 	  }
     /* USER CODE END WHILE */
 

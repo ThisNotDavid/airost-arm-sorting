@@ -41,6 +41,11 @@ static inline uint32_t pulse_us_to_ticks(uint32_t pulse_us) {
     return (pulse_us * 1000 / 20000);
 }
 
+static inline double ticks_to_angle(uint32_t ticks) {
+    double pulse_us = (ticks + 0.5) * 20000 / 1000;
+    return (pulse_us - SERVO_MIN_US) * 180.0 / (SERVO_MAX_US - SERVO_MIN_US);
+}
+
 void setServoAngle(TIM_HandleTypeDef *htim, uint32_t timChannel, double servoAngle) {
     uint32_t pulse_us = angle_to_pulse_us(servoAngle, SERVO_MIN_US, SERVO_MAX_US);
     uint32_t ticks = pulse_us_to_ticks(pulse_us);
@@ -61,6 +66,24 @@ void setBaseAngle(double angle) {
 void setClawAngle(double angle) {
 	angle = clamp_d(angle, 0, 90);
 	setServoAngle(SERVO5_HTIM, SERVO5_TIM_CHANNEL, angle);
+}
+
+void setServos(const double servo[6]) {
+	setServoAngle(SERVO0_HTIM, SERVO0_TIM_CHANNEL, servo[0]);
+	setServoAngle(SERVO1_HTIM, SERVO1_TIM_CHANNEL, servo[1]);
+	setServoAngle(SERVO2_HTIM, SERVO2_TIM_CHANNEL, servo[2]);
+	setServoAngle(SERVO3_HTIM, SERVO3_TIM_CHANNEL, servo[3]);
+	setServoAngle(SERVO4_HTIM, SERVO4_TIM_CHANNEL, servo[4]);
+	setServoAngle(SERVO5_HTIM, SERVO5_TIM_CHANNEL, servo[5]);
+}
+
+void getServos(double servo[6]) {
+	servo[0] = ticks_to_angle(__HAL_TIM_GET_COMPARE(SERVO0_HTIM, SERVO0_TIM_CHANNEL));
+	servo[1] = ticks_to_angle(__HAL_TIM_GET_COMPARE(SERVO1_HTIM, SERVO1_TIM_CHANNEL));
+	servo[2] = ticks_to_angle(__HAL_TIM_GET_COMPARE(SERVO2_HTIM, SERVO2_TIM_CHANNEL));
+	servo[3] = ticks_to_angle(__HAL_TIM_GET_COMPARE(SERVO3_HTIM, SERVO3_TIM_CHANNEL));
+	servo[4] = ticks_to_angle(__HAL_TIM_GET_COMPARE(SERVO4_HTIM, SERVO4_TIM_CHANNEL));
+	servo[5] = ticks_to_angle(__HAL_TIM_GET_COMPARE(SERVO5_HTIM, SERVO5_TIM_CHANNEL));
 }
 
 void moveToPos(double x, double y, double z) {

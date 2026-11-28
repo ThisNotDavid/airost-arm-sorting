@@ -6,7 +6,7 @@ find_package(ament_cmake REQUIRED)
 install(DIRECTORY config launch meshes rviz urdf worlds
   DESTINATION share/${PROJECT_NAME})
 
-install(PROGRAMS scripts/sim_check.py scripts/sort_check.py scripts/sort_cubes.py
+install(PROGRAMS scripts/real_arm.py scripts/sim_check.py scripts/sort_check.py scripts/sort_cubes.py
   DESTINATION lib/${PROJECT_NAME})
 
 if(BUILD_TESTING)

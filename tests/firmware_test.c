@@ -4,9 +4,11 @@
 
 #include "stm32f1xx_hal.h"
 #include "joystick.h"
+#include "link.h"
 #include "oled.h"
 #include "radio.h"
 #include "rc.h"
+#include "servo.h"
 
 #define CE GPIO_PIN_0
 #define CSN GPIO_PIN_1
@@ -27,6 +29,8 @@
 #define RX_PW_P0 0x11
 
 GPIO_TypeDef fake_gpioa;
+TIM_HandleTypeDef htim1, htim4;
+UART_HandleTypeDef huart1;
 I2C_HandleTypeDef hi2c1;
 
 static struct {
@@ -150,6 +154,20 @@ HAL_StatusTypeDef HAL_I2C_Mem_Write(I2C_HandleTypeDef *hi2c, uint16_t DevAddress
     memcpy(i2c.data[1], pData, Size);
     i2c.calls++;
     return i2c.result;
+}
+
+HAL_StatusTypeDef HAL_TIM_PWM_Start(TIM_HandleTypeDef *htim, uint32_t Channel) {
+    (void)htim;
+    (void)Channel;
+    return HAL_OK;
+}
+
+HAL_StatusTypeDef HAL_UART_Transmit(UART_HandleTypeDef *huart, const uint8_t *pData, uint16_t Size, uint32_t Timeout) {
+    (void)huart;
+    (void)pData;
+    (void)Size;
+    (void)Timeout;
+    return HAL_OK;
 }
 
 uint32_t HAL_GetTick(void) {
@@ -293,6 +311,64 @@ static void test_other_packet_ids_are_ignored(void) {
     pkt[0] = 0x02;
     remote_task(pkt, now, &x, &y, &z, &claw);
     CHECK(NEAR(x, 0) && NEAR(y, 10) && NEAR(z, 10) && NEAR(claw, 45));
+}
+
+static int feed(const char *s, double servo[LINK_SERVOS]) {
+    int lines = 0;
+    while (*s)
+        lines += link_feed((uint8_t)*s++, servo);
+    return lines;
+}
+
+static void test_link_line_sets_all_six(void) {
+    double servo[LINK_SERVOS] = {0};
+    CHECK(feed("900 1800 450 0 905 300\r", servo) == 0);
+    CHECK(servo[0] == 0);
+    CHECK(link_feed('\n', servo) == 1);
+    CHECK(NEAR(servo[0], 90) && NEAR(servo[1], 180) && NEAR(servo[2], 45));
+    CHECK(NEAR(servo[3], 0) && NEAR(servo[4], 90.5) && NEAR(servo[5], 30));
+}
+
+static void test_link_rejects_bad_lines(void) {
+    const char *bad[] = {"900 900 450 900 900\n", "900 900 450 900 900 0 0\n", "900 900 450 900 900 1801\n",
+                         "900 900 450 900 900 -1\n", "900 900 abc 900 900 0\n", "900 900 450 900 900 0x\n", "\n"};
+    double servo[LINK_SERVOS] = {1, 2, 3, 4, 5, 6};
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++)
+        CHECK(feed(bad[i], servo) == 0);
+    CHECK(servo[0] == 1 && servo[2] == 3 && servo[5] == 6);
+}
+
+static void test_link_drops_an_overlong_line(void) {
+    double servo[LINK_SERVOS] = {0};
+    for (int i = 0; i < 100; i++)
+        link_feed('9', servo);
+    CHECK(feed(" 900 900 450 900 900 0\n", servo) == 0);
+    CHECK(servo[0] == 0);
+    CHECK(feed("900 900 450 900 900 0\n", servo) == 1);
+    CHECK(NEAR(servo[0], 90) && NEAR(servo[2], 45));
+}
+
+static void test_link_slew_limits_each_step(void) {
+    double now[LINK_SERVOS] = {0, 90, 90, 45, 45.5, 10};
+    const double target[LINK_SERVOS] = {90, 90, 0, 46, 45, 10};
+    link_slew(now, target, 2);
+    CHECK(NEAR(now[0], 2) && NEAR(now[1], 90) && NEAR(now[2], 88));
+    CHECK(NEAR(now[3], 46) && NEAR(now[4], 45) && NEAR(now[5], 10));
+    for (int i = 0; i < 50; i++)
+        link_slew(now, target, 2);
+    CHECK(NEAR(now[0], 90) && NEAR(now[2], 0));
+}
+
+static void test_servo_readback_holds_the_output(void) {
+    for (double a = 0; a <= 180; a += 0.7) {
+        double set[6] = {a, a, a, a, a, 180 - a}, got[6];
+        setServos(set);
+        TIM_HandleTypeDef t1 = htim1, t4 = htim4;
+        getServos(got);
+        CHECK(fabs(got[0] - a) <= 0.9 + 1e-9 && fabs(got[5] - (180 - a)) <= 0.9 + 1e-9);
+        setServos(got);
+        CHECK(memcmp(&t1, &htim1, sizeof t1) == 0 && memcmp(&t4, &htim4, sizeof t4) == 0);
+    }
 }
 
 static void test_tx_init_matches_rx(void) {
@@ -530,6 +606,11 @@ int main(void) {
     test_k1_sends_the_target_home();
     test_target_stays_in_its_limits();
     test_other_packet_ids_are_ignored();
+    test_link_line_sets_all_six();
+    test_link_rejects_bad_lines();
+    test_link_drops_an_overlong_line();
+    test_link_slew_limits_each_step();
+    test_servo_readback_holds_the_output();
     if (failures) {
         printf("firmware_test: %d failed\n", failures);
         return 1;

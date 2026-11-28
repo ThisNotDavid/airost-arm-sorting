@@ -10,7 +10,9 @@ from urdf_parser_py.urdf import URDF
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 from sim_check import OFFSET, firmware_q  # noqa: E402
-from sort_cubes import CLOSED, CUBE, DEG, HOLD_MIN, LIMITS, tcp_q  # noqa: E402
+from real_arm import GRIP_CLOSED, GRIP_OPEN, TRIM, servo_line  # noqa: E402
+from real_arm import main as real_arm_main  # noqa: E402
+from sort_cubes import CLOSED, CUBE, DEG, HOLD_MIN, LIMITS, OPEN, tcp_q  # noqa: E402
 
 XACRO = Path(__file__).resolve().parents[1] / 'urdf' / 'arm.urdf.xacro'
 TARGETS = [(0, 15, 5), (15, 0, 5), (-10, 10, -3), (10, 12, 0), (0, 18, 10)]
@@ -139,3 +141,52 @@ def test_hold_min_between_empty_and_held(robot):
         mid = (lo + hi) / 2
         lo, hi = (mid, hi) if gap(mid) < CUBE else (lo, mid)
     assert CLOSED < HOLD_MIN < lo
+
+
+@pytest.fixture
+def zero_trim(monkeypatch):
+    for joint in TRIM:
+        monkeypatch.setitem(TRIM, joint, 0.0)
+
+
+HOME = {'waist_joint': 0.0, 'shoulder_joint': 0.0, 'elbow_joint': 0.0, 'wrist_roll_joint': 0.0,
+        'wrist_pitch_joint': 0.0, 'gripper_joint': OPEN}
+
+
+@pytest.mark.usefixtures('zero_trim')
+def test_servo_line_at_home():
+    assert servo_line(HOME) == f'900 900 450 900 900 {round(GRIP_OPEN * 10)}'
+
+
+@pytest.mark.usefixtures('zero_trim')
+def test_servo_line_follows_joint_angles():
+    q = {**HOME, 'waist_joint': -30 * DEG, 'shoulder_joint': 10 * DEG, 'wrist_pitch_joint': 45.5 * DEG}
+    assert servo_line(q).split()[:5] == ['600', '1000', '450', '900', '1355']
+
+
+@pytest.mark.usefixtures('zero_trim')
+def test_servo_line_closes_on_a_cube():
+    assert servo_line({**HOME, 'gripper_joint': 0.445}).split()[5] == str(round(GRIP_CLOSED * 10))
+
+
+@pytest.mark.usefixtures('zero_trim')
+def test_servo_line_clamps_to_the_servo_range(monkeypatch):
+    monkeypatch.setitem(TRIM, 'waist_joint', 100.0)
+    assert servo_line({**HOME, 'elbow_joint': -60 * DEG}).split()[:3] == ['1800', '900', '0']
+
+
+@pytest.mark.usefixtures('zero_trim')
+def test_one_shot_line_for_a_tcp_point(monkeypatch, capsys):
+    monkeypatch.setattr(sys, 'argv', ['real_arm.py', '128', '23', '80'])
+    real_arm_main()
+    assert capsys.readouterr().out == servo_line({**tcp_q(0.128, 0.023, 0.08), 'gripper_joint': OPEN}) + '\n'
+    monkeypatch.setattr(sys, 'argv', ['real_arm.py', '128', '23', '12.5', 'closed'])
+    real_arm_main()
+    assert capsys.readouterr().out.split()[5] == str(round(GRIP_CLOSED * 10))
+
+
+def test_one_shot_line_rejects_a_typo(monkeypatch, capsys):
+    monkeypatch.setattr(sys, 'argv', ['real_arm.py', '128', '23', '80', 'close'])
+    with pytest.raises(SystemExit):
+        real_arm_main()
+    assert capsys.readouterr().out == ''
