@@ -303,7 +303,7 @@ CubeIDE 2.x no longer configures pins or generates code itself. That's done once
 3. Copy the `.c` files from the repo folder into the project's `Core/Src` and the `.h` files into `Core/Inc`, replacing `main.c` and `main.h`.
 4. Click **Generate Code** in CubeMX once more. CubeMX keeps everything between `USER CODE BEGIN` and `USER CODE END`, so this only brings the generated parts in line with your copy of CubeMX.
 5. In CubeIDE: **File → Import → General → Existing Projects into Workspace**, select the project folder, then **Finish**.
-6. Build with the hammer icon. Both should build with no errors. At the default Debug settings, the arm uses about 26 KB of the 64 KB flash and the remote about 14 KB.
+6. Build with the hammer icon. Both should build with no errors. At the default Debug settings, the arm uses about 30 KB of the 64 KB flash and the remote about 14 KB.
 7. Connect the ST-Link, then **Run → Run As → STM32 C/C++ Application**. Accept the default debug configuration (ST-LINK GDB server, SWD).
 
 Connect the ST-Link to the remote's 4-pin SWD header (H1) as in the kit's `00-接线图/遥控器接线图.jpg`: GND, SWCLK, SWDIO, 3V3. If the remote is switched on from its battery, leave the ST-Link's 3.3 V wire off. Flashing replaces the remote's original firmware, and the kit's Keil projects are the way back.
@@ -393,7 +393,7 @@ The bind doesn't survive a reboot. Run `rfcomm bind` and `stty` again after each
 cat /dev/rfcomm0
 ```
 
-Leave it running. It holds the Bluetooth connection open, so every later write reuses it instead of reconnecting, and it shows the arm's messages. Press the Blue Pill's reset: `Getting ready...` appears, then 5 s later `Done. Remote control enabled.` That proves the pairing, the baud rate and the arm-to-laptop direction. If the arm's power is cycled, the BlueBee loses power and `cat` ends, so start it again.
+Leave it running. It holds the Bluetooth connection open, so every later write reuses it instead of reconnecting, and it shows the arm's messages. Press the Blue Pill's reset: `Getting ready...` appears, then 5 s later `Done. Remote control enabled.` That proves the pairing, the baud rate and the arm-to-laptop direction. After that the arm reports its servo angles 20 times a second (`S 900 900 450 900 900 0`, see step 12) until the first line from the laptop. If the arm's power is cycled, the BlueBee loses power and `cat` ends, so start it again.
 
 ### 4. Helpers (terminal B)
 
@@ -516,11 +516,28 @@ When the bridge starts, the arm moves to the sim's pose (home, jaws at `GRIP_CLO
 
 Moves run at Velocity Scaling 0.1 in the panel, 29°/s per joint at most. Keep it at 0.3 or below: above 0.35 a joint can outrun the firmware's 100°/s per servo, and the real arm falls behind Gazebo.
 
-### 12. Record a fallback
+### 12. Watch the remote in Gazebo and RViz
+
+The other way round: the remote drives the real arm as usual, and Gazebo and RViz copy it. Until its first line from the laptop, the arm sends its six servo angles over the BlueBee 20 times a second, as `S` and six numbers in tenths of a degree, for example `S 900 900 450 900 900 0`. `real_arm.py listen` turns each one into joint goals for the sim's controllers. With the BlueBee bound (step 2):
+
+```bash
+ros2 launch fabri_arm_description sim.launch.py                                                      # container shell 1
+ros2 launch fabri_arm_moveit_config move_group.launch.py                                             # container shell 2, for RViz
+cat /dev/rfcomm0 | docker/exec.sh python3 -B src/fabri_arm_description/scripts/real_arm.py listen   # terminal A
+```
+
+The pipe replaces step 3's `cat`, so stop that one first: two readers split the bytes between them. Reset the arm. The boot text appears in terminal A as log lines, then Gazebo and RViz follow the sticks about 0.1 s behind.
+
+- The sim arm is still a physical model. If it meets the ground or a cube in Gazebo, it stops there while the real arm carries on.
+- `listen` takes the trims off, so the sim matches the real arm better once step 7 is done. The angles step in 1.8° and read up to 0.9° high, because the firmware reads them back from the timers with half a tick added.
+- The sim gripper's opening is mapped linearly from `GRIP_CLOSED`–`GRIP_OPEN` onto its 0–37 mm stroke, so it only roughly matches until the gripper is refitted to step 6's table.
+- The reports stop at the first line from the laptop (step 5, or the bridge in steps 10 and 11). A reset gives the arm back to the remote and starts them again.
+
+### 13. Record a fallback
 
 The sim's lift fails about one run in ten, and the real arm repeats any retry. Before starting `sort_cubes.py`, record from another container shell with `ros2 bag record -o ~/ws/log/demo_run /joint_states`, and stop it with Ctrl-C after the sort (`log/` is git-ignored). To replay a clean run, stop the sim and `move_group` so nothing else publishes `/joint_states`, start the bridge, then `ros2 bag play ~/ws/log/demo_run`.
 
-### 13. Demo day
+### 14. Demo day
 
 1. Power the arm. Run `rfcomm bind`, `stty`, then `cat` in terminal A. Reset the arm and check the boot text.
 2. Cubes on their tape, bins in place.
@@ -528,7 +545,7 @@ The sim's lift fails about one run in ten, and the real arm repeats any retry. B
 4. Run the sorter, or play the bag.
 5. Afterwards: Ctrl-C the bridge (the arm holds), then reset the arm to hand it back to the remote.
 
-### 14. Fault finding
+### 15. Fault finding
 
 | Symptom | Measure | Cause and fix |
 |---|---|---|

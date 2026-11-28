@@ -7,7 +7,7 @@ if ! docker ps --format '{{.Names}}' | grep -qx "$NAME"; then
   exit 1
 fi
 
-docker exec -w /home/david/ws "$NAME" bash -c '
+docker exec -i -w /home/david/ws "$NAME" bash -c '
   source /opt/ros/lyrical/setup.bash
   [ -f install/setup.bash ] && source install/setup.bash
   exec "$@"

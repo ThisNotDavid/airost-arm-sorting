@@ -37,6 +37,7 @@
 #define RX_RING 64
 #define SLEW_STEP 2.0
 #define SLEW_MS 20
+#define REPORT_MS 50
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -66,6 +67,7 @@ uint8_t rx_byte;
 double link_servo[LINK_SERVOS];
 double servo_now[LINK_SERVOS];
 uint8_t link_on = 0;
+char report[LINK_REPORT];
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -152,6 +154,7 @@ int main(void)
   while (1)
   {
 	  static uint32_t last = 0;
+	  static uint32_t last_report = 0;
 	  uint32_t now = HAL_GetTick();
 
 	  if (is_checkAngle) {
@@ -170,11 +173,18 @@ int main(void)
 				  setServos(servo_now);
 				  last = now;
 			  }
-		  } else if (now - last >= 30) {
-			  remote_task(radio_receive(radio_pkt) ? radio_pkt : NULL, now, &x, &y, &z, &clawAngle);
-			  moveToPos(x, y, z);
-			  setClawAngle(clawAngle);
-			  last = now;
+		  } else {
+			  if (now - last >= 30) {
+				  remote_task(radio_receive(radio_pkt) ? radio_pkt : NULL, now, &x, &y, &z, &clawAngle);
+				  moveToPos(x, y, z);
+				  setClawAngle(clawAngle);
+				  last = now;
+			  }
+			  if (now - last_report >= REPORT_MS && huart1.gState == HAL_UART_STATE_READY) {
+				  getServos(servo_now);
+				  HAL_UART_Transmit_DMA(&huart1, (uint8_t *)report, link_report(servo_now, report));
+				  last_report = now;
+			  }
 		  }
 	  }
     /* USER CODE END WHILE */

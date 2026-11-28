@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include <stdlib.h>
 
 #include "link.h"
@@ -55,4 +56,11 @@ void link_slew(double now[LINK_SERVOS], const double target[LINK_SERVOS], double
 			d = -step;
 		now[i] += d;
 	}
+}
+
+int link_report(const double servo[LINK_SERVOS], char buf[LINK_REPORT]) {
+	int t[LINK_SERVOS];
+	for (uint8_t i = 0; i < LINK_SERVOS; i++)
+		t[i] = (int)(servo[i] * 10 + 0.5);
+	return snprintf(buf, LINK_REPORT, "S %d %d %d %d %d %d\n", t[0], t[1], t[2], t[3], t[4], t[5]);
 }

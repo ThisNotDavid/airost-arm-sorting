@@ -10,7 +10,8 @@ from urdf_parser_py.urdf import URDF
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 from sim_check import OFFSET, firmware_q  # noqa: E402
-from real_arm import GRIP_CLOSED, GRIP_OPEN, TRIM, servo_line  # noqa: E402
+import real_arm  # noqa: E402
+from real_arm import GRIP_CLOSED, GRIP_OPEN, JOINTS, TRIM, servo_line, servo_q  # noqa: E402
 from real_arm import main as real_arm_main  # noqa: E402
 from sort_cubes import CLOSED, CUBE, DEG, HOLD_MIN, LIMITS, OPEN, tcp_q  # noqa: E402
 
@@ -190,3 +191,27 @@ def test_one_shot_line_rejects_a_typo(monkeypatch, capsys):
     with pytest.raises(SystemExit):
         real_arm_main()
     assert capsys.readouterr().out == ''
+
+
+@pytest.mark.usefixtures('zero_trim')
+def test_report_gives_back_the_joint_angles(monkeypatch):
+    monkeypatch.setitem(TRIM, 'shoulder_joint', 3.0)
+    q = {**HOME, 'waist_joint': -30 * DEG, 'shoulder_joint': 10 * DEG, 'elbow_joint': 70 * DEG,
+         'wrist_roll_joint': 5 * DEG, 'wrist_pitch_joint': 45.5 * DEG}
+    got = servo_q(f'S {servo_line(q)}\n')
+    for joint in JOINTS:
+        assert got[joint] == pytest.approx(q[joint], abs=0.05 * DEG)
+
+
+def test_report_maps_the_gripper_onto_its_stroke(monkeypatch):
+    monkeypatch.setattr(real_arm, 'GRIP_CLOSED', 10.0)
+    monkeypatch.setattr(real_arm, 'GRIP_OPEN', 70.0)
+    grip = {s: servo_q(f'S 900 900 450 900 900 {s}')['gripper_joint'] for s in (0, 100, 400, 700, 900)}
+    assert grip == pytest.approx({0: 0.0, 100: 0.0, 400: OPEN / 2, 700: OPEN, 900: OPEN})
+
+
+@pytest.mark.parametrize('line', ['900 900 450 900 900 0', 'S 900 900 450 900 900', 'S 900 900 450 900 900 0 0',
+                                  'S 900 900 450 900 900 1801', 'S 900 900 450 900 900 -1',
+                                  'S 900 900 abc 900 900 0', 'Getting ready...', ''])
+def test_report_rejects_anything_else(line):
+    assert servo_q(line) is None

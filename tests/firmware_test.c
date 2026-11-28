@@ -359,6 +359,24 @@ static void test_link_slew_limits_each_step(void) {
     CHECK(NEAR(now[0], 90) && NEAR(now[2], 0));
 }
 
+static void test_link_report_parses_back_but_not_as_a_command(void) {
+    const double servo[LINK_SERVOS] = {90.9, 0, 180, 45.04, 90.06, 30};
+    char buf[LINK_REPORT];
+    CHECK(link_report(servo, buf) == (int)strlen(buf));
+    CHECK(strcmp(buf, "S 909 0 1800 450 901 300\n") == 0);
+    double got[LINK_SERVOS] = {0};
+    CHECK(feed(buf, got) == 0);
+    CHECK(feed(buf + 2, got) == 1);
+    CHECK(NEAR(got[0], 90.9) && NEAR(got[1], 0) && NEAR(got[2], 180));
+    CHECK(NEAR(got[3], 45) && NEAR(got[4], 90.1) && NEAR(got[5], 30));
+}
+
+static void test_link_report_fits_its_buffer(void) {
+    const double servo[LINK_SERVOS] = {180, 180, 180, 180, 180, 180};
+    char buf[LINK_REPORT];
+    CHECK(link_report(servo, buf) == 32 && strcmp(buf, "S 1800 1800 1800 1800 1800 1800\n") == 0);
+}
+
 static void test_servo_readback_holds_the_output(void) {
     for (double a = 0; a <= 180; a += 0.7) {
         double set[6] = {a, a, a, a, a, 180 - a}, got[6];
@@ -610,6 +628,8 @@ int main(void) {
     test_link_rejects_bad_lines();
     test_link_drops_an_overlong_line();
     test_link_slew_limits_each_step();
+    test_link_report_parses_back_but_not_as_a_command();
+    test_link_report_fits_its_buffer();
     test_servo_readback_holds_the_output();
     if (failures) {
         printf("firmware_test: %d failed\n", failures);
