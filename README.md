@@ -496,11 +496,31 @@ ros2 run fabri_arm_description sort_cubes.py                                    
 
 When the bridge starts, the arm moves to the sim's pose (home, jaws at `GRIP_CLOSED`). Do the first run with no real cubes and watch every move: the jaw tips clear the table, the swings clear the bin walls, and the arm doesn't fall behind the sim. Then restart the sim (its sorted cubes stay in their bins), put the real cubes on their tape and run again.
 
-### 11. Record a fallback
+### 11. Drive it by hand from RViz
+
+The same chain without the sorter: you set each goal in RViz, Gazebo moves, and the real arm copies Gazebo. With the link open in terminal A (steps 2 and 3):
+
+```bash
+ros2 launch fabri_arm_description sim.launch.py                                          # container shell 1
+ros2 launch fabri_arm_moveit_config move_group.launch.py                                 # container shell 2
+ros2 service call /apply_planning_scene moveit_msgs/srv/ApplyPlanningScene "{scene: {is_diff: true, world: {collision_objects: [{id: ground, header: {frame_id: world}, primitives: [{type: 1, dimensions: [2.0, 2.0, 0.02]}], primitive_poses: [{position: {z: -0.011}, orientation: {w: 1.0}}], operation: 0}]}}}"  # container shell 3, once
+docker/exec.sh python3 -B src/fabri_arm_description/scripts/real_arm.py > /dev/rfcomm0  # terminal B
+```
+
+The service call puts the table into MoveIt's planning scene, which otherwise only the sorter does. Without it MoveIt can plan through the table. Gazebo's ground would stop the sim arm, but the real arm would push into the real table at full torque. Run it again whenever you restart `move_group`.
+
+When the bridge starts, the arm moves to the sim's pose (home, jaws at `GRIP_CLOSED`). Keep a hand on the servo power switch for the first moves. Then, in RViz's **MotionPlanning** panel:
+
+- **Arm:** Planning Group `arm`. Drag the ball of the goal marker (the IK only sets position), set angles in the **Joints** tab, or choose Goal State `home`. Click **Plan**, check the preview clears the table, then **Execute**.
+- **Gripper:** Planning Group `gripper`, Goal State `open` or `closed`, then Plan and Execute. The real gripper only ever goes to `GRIP_OPEN` or `GRIP_CLOSED`, switching at 0.6 rad.
+
+Moves run at Velocity Scaling 0.1 in the panel, 29°/s per joint at most. Keep it at 0.3 or below: above 0.35 a joint can outrun the firmware's 100°/s per servo, and the real arm falls behind Gazebo.
+
+### 12. Record a fallback
 
 The sim's lift fails about one run in ten, and the real arm repeats any retry. Before starting `sort_cubes.py`, record from another container shell with `ros2 bag record -o ~/ws/log/demo_run /joint_states`, and stop it with Ctrl-C after the sort (`log/` is git-ignored). To replay a clean run, stop the sim and `move_group` so nothing else publishes `/joint_states`, start the bridge, then `ros2 bag play ~/ws/log/demo_run`.
 
-### 12. Demo day
+### 13. Demo day
 
 1. Power the arm. Run `rfcomm bind`, `stty`, then `cat` in terminal A. Reset the arm and check the boot text.
 2. Cubes on their tape, bins in place.
@@ -508,7 +528,7 @@ The sim's lift fails about one run in ten, and the real arm repeats any retry. B
 4. Run the sorter, or play the bag.
 5. Afterwards: Ctrl-C the bridge (the arm holds), then reset the arm to hand it back to the remote.
 
-### 13. Fault finding
+### 14. Fault finding
 
 | Symptom | Measure | Cause and fix |
 |---|---|---|
